@@ -10,7 +10,7 @@ namespace Honey {
         static void request_load(const std::string& portable_path) {
             if (!s_pending_load.empty())
                 HN_CORE_WARN("[SceneManager] Requested scene load while one was already queued - previous request will be overwritten.");
-            s_pending_load = AssetPaths::resolve(portable_path);
+            s_pending_load = AssetPaths::resolve(portable_path).string();
         }
 
         static bool has_pending() { return !s_pending_load.empty(); }

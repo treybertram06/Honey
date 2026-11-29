@@ -195,10 +195,12 @@ namespace Honey {
         int   clamp_substeps(int v)      { return std::max(v, 1); }
 
 // Deduces T from the member expression so rows only name the member once.
-#define HN_SETTING(owner, section, key, member, ...)                                         \
+// Two macros instead of one variadic: __VA_OPT__ needs /Zc:preprocessor on MSVC.
+#define HN_SETTING_CLAMPED(owner, section, key, member, sanitize)                            \
     field<std::remove_cvref_t<decltype(std::declval<EngineSettings&>().member)>>(           \
         SettingOwner::owner, section, key,                                                  \
-        [](EngineSettings& s) -> auto& { return s.member; } __VA_OPT__(,) __VA_ARGS__)
+        [](EngineSettings& s) -> auto& { return s.member; }, sanitize)
+#define HN_SETTING(owner, section, key, member) HN_SETTING_CLAMPED(owner, section, key, member, nullptr)
 
         // The single source of truth for which persisted setting lives in which file.
         // Every persisted setting has exactly one row; fields without a row are never serialized
@@ -230,14 +232,14 @@ namespace Honey {
                     HN_SETTING(project, "Renderer", "BloomStrength",      renderer.bloom.strength),
                     HN_SETTING(project, "Renderer", "BloomThreshold",     renderer.bloom.threshold),
                     HN_SETTING(project, "Renderer", "BloomSoftKnee",      renderer.bloom.soft_knee),
-                    HN_SETTING(project, "Renderer", "AASubpix",           renderer.anti_aliasing.subpix,             &clamp_aa_subpix),
-                    HN_SETTING(project, "Renderer", "AAEdgeThreshold",    renderer.anti_aliasing.edge_threshold,     &clamp_aa_edge),
-                    HN_SETTING(project, "Renderer", "AAEdgeThresholdMin", renderer.anti_aliasing.edge_threshold_min, &clamp_aa_edge_min),
+                    HN_SETTING_CLAMPED(project, "Renderer", "AASubpix",           renderer.anti_aliasing.subpix,             &clamp_aa_subpix),
+                    HN_SETTING_CLAMPED(project, "Renderer", "AAEdgeThreshold",    renderer.anti_aliasing.edge_threshold,     &clamp_aa_edge),
+                    HN_SETTING_CLAMPED(project, "Renderer", "AAEdgeThresholdMin", renderer.anti_aliasing.edge_threshold_min, &clamp_aa_edge_min),
                     HN_SETTING(project, "Renderer", "AAType",             renderer.anti_aliasing.type),
 
                     // ---- Physics: per project ----
                     HN_SETTING(project, "Physics", "Enabled",  physics.enabled),
-                    HN_SETTING(project, "Physics", "Substeps", physics.substeps, &clamp_substeps),
+                    HN_SETTING_CLAMPED(project, "Physics", "Substeps", physics.substeps, &clamp_substeps),
 
                     // ---- Window / Editor: per user ----
                     HN_SETTING(user, "Window", "Title",  window.title),
@@ -254,6 +256,7 @@ namespace Honey {
             return s_rows;
         }
 #undef HN_SETTING
+#undef HN_SETTING_CLAMPED
 
         // ---- Generic, owner-filtered passes over the schema ----
 
