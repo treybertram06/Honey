@@ -1013,8 +1013,7 @@ namespace Honey {
 
                 lights_ubo.directional_light.color = dl.color;
                 lights_ubo.directional_light.intensity = dl.intensity;
-                lights_ubo.directional_light.direction = glm::normalize(glm::vec3(tc.get_transform() *
-                  glm::vec4(0, -1, 0, 0)));
+                lights_ubo.directional_light.direction = glm::normalize(glm::vec3(tc.world * glm::vec4(0, -1, 0, 0)));
                 dir_shadows_enabled = dl.shadows;
                 break;
             }
@@ -1030,7 +1029,7 @@ namespace Honey {
                     int index = lights_ubo.directional_light.point_light_count;
                     lights_ubo.point_lights[index].color = pl.color;
                     lights_ubo.point_lights[index].intensity = pl.intensity;
-                    lights_ubo.point_lights[index].position = tc.translation;
+                    lights_ubo.point_lights[index].position = glm::vec3(tc.world[3]);
                     lights_ubo.point_lights[index].range = pl.range;
                     lights_ubo.directional_light.point_light_count++;
                     // point_light_count belongs to directional_light to ensure structure
