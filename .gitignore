@@ -1,3 +1,5 @@
 /.idea/
 /engine/vendor/dotnet/native/
 /engine/vendor/dotnet/runtime/
+/managed/HoneyEngine/bin/
+/managed/HoneyEngine/obj/
