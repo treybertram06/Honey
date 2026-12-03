@@ -347,6 +347,9 @@ hn_force_msvc_runtime(enkiTS)
 
 # Link engine against enkiTS
 target_link_libraries(engine PRIVATE enkiTS)
+# task_system.h (public: the editor queues background work) includes <TaskScheduler.h>
+target_include_directories(engine PUBLIC
+        ${HN_ENKITS_DIR}/src)
 
 # ------------------------------------------------------------------------------
 # JoltPhysics (vendored)

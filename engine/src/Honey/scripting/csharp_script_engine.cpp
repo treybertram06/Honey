@@ -235,19 +235,20 @@ namespace Honey {
         s_data->call_collision_end(it->second, (uint64_t)a.get_uuid(), (uint64_t)b.get_uuid());
     }
 
-    bool CSharpScriptEngine::build_and_reload() {
-        if (!s_data || !s_data->initialized) return false;
+    bool CSharpScriptEngine::build_scripts(const std::filesystem::path& scripts_dir,
+                                           const std::filesystem::path& engine_dll) {
+        HN_PROFILE_FUNCTION();
 
         namespace fs = std::filesystem;
         // UserScripts.csproj lives in the project's scripts dir (dev tooling; shipped builds load a prebuilt
         // dll). The engine dll is passed in so the csproj needs no path into the engine checkout.
-        const fs::path project_dir = AssetPaths::scripts_dir();
-        if (project_dir.empty() || !fs::exists(project_dir / "UserScripts.csproj")) {
-            HN_CORE_ERROR("[CSharpScriptEngine] no Scripts/UserScripts.csproj to build (project dir: '{}')", project_dir.string());
+        std::error_code ec;
+        if (scripts_dir.empty() || !fs::exists(scripts_dir / "UserScripts.csproj", ec)) {
+            HN_CORE_ERROR("[CSharpScriptEngine] no Scripts/UserScripts.csproj to build (scripts dir: '{}')", scripts_dir.string());
             return false;
         }
-        std::string cmd = "dotnet build \"" + project_dir.string() + "\" -c Debug --nologo -v q -p:HoneyEngineDll=\""
-                        + AssetPaths::engine_assembly_path().string() + "\" 2>&1";
+        std::string cmd = "dotnet build \"" + scripts_dir.string() + "\" -c Debug --nologo -v q -p:HoneyEngineDll=\""
+                        + engine_dll.string() + "\" 2>&1";
 
         HN_CORE_INFO("[CSharpScriptEngine] building scripts: {}", cmd);
         int rc = std::system(cmd.c_str());
@@ -256,8 +257,7 @@ namespace Honey {
             return false;
         }
 
-        reload_scripts();
-        HN_CORE_INFO("[CSharpScriptEngine] scripts built and reloaded");
+        HN_CORE_INFO("[CSharpScriptEngine] scripts built");
         return true;
     }
 

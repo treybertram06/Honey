@@ -24,23 +24,40 @@ namespace Honey {
 
         enki::TaskSchedulerConfig cfg{};
         uint32_t hw = enki::GetNumHardwareThreads();
-        cfg.numTaskThreadsToCreate = hw > 1 ? (hw - 1) : 1;
-
+        // One worker per core besides the main thread, plus the background thread. That one spends its
+        // life asleep or waiting on something external, so it doesn't oversubscribe the CPU.
+        const uint32_t workers = hw > 1 ? (hw - 1) : 1;
+        cfg.numTaskThreadsToCreate = workers + 1;
 
         s_scheduler.Initialize(cfg);
         s_initialized = true;
 
-        HN_CORE_INFO("TaskSystem initialized with {} worker threads",
-                     s_scheduler.GetNumTaskThreads());
+        // The last thread enkiTS created. Parking the loop task on it keeps ordinary tasks off it for good.
+        s_background_thread = s_scheduler.GetNumTaskThreads() - 1;
+        s_background_loop.threadNum = s_background_thread;
+        s_scheduler.AddPinnedTask(&s_background_loop);
+
+        HN_CORE_INFO("TaskSystem initialized with {} worker threads + 1 background thread", workers);
     }
 
     void TaskSystem::shutdown() {
         if (!s_initialized)
             return;
 
-        // Ensure all outstanding work is complete before shutting down.
+        // Ensure all outstanding work is complete before shutting down. This also ends the background loop
+        // (shutdown is requested first, then its thread is woken).
         s_scheduler.WaitforAllAndShutdown();
         s_initialized = false;
+
+        // Drop on_done: it would land on layers that are already gone. A job that never got to run can't be
+        // deleted (enkiTS asserts a task is complete in its destructor), so it is leaked; we're exiting.
+        for (auto& task : s_background_tasks) {
+            if (!task->GetIsComplete()) {
+                HN_CORE_WARN("TaskSystem: a background job never ran before shutdown");
+                task.release();
+            }
+        }
+        s_background_tasks.clear();
         
         // Clear any queued main-thread work.
         {
@@ -103,6 +120,41 @@ namespace Honey {
 
         for (auto& fn : local) {
             if (fn) fn();
+        }
+
+        poll_background();
+    }
+
+    void TaskSystem::run_background(std::function<void()> work, std::function<void()> on_done) {
+        if (!s_initialized || !work)
+            return;
+
+        auto task = CreateScope<BackgroundTask>();
+        task->threadNum = s_background_thread;
+        task->work = std::move(work);
+        task->on_done = std::move(on_done);
+        s_scheduler.AddPinnedTask(task.get());
+        s_background_tasks.push_back(std::move(task));
+    }
+
+    void TaskSystem::poll_background() {
+        // Take the finished ones out first: an on_done may start another background job.
+        std::vector<Scope<BackgroundTask>> finished;
+        std::vector<Scope<BackgroundTask>> running;
+        for (auto& task : s_background_tasks)
+            (task->GetIsComplete() ? finished : running).push_back(std::move(task));
+        s_background_tasks = std::move(running);
+
+        for (auto& task : finished) {
+            if (task->on_done)
+                task->on_done();
+        }
+    }
+
+    void TaskSystem::BackgroundLoopTask::Execute() {
+        while (!s_scheduler.GetIsShutdownRequested()) {
+            s_scheduler.WaitForNewPinnedTasks();   // sleeps; also woken by shutdown
+            s_scheduler.RunPinnedTasks();
         }
     }
 

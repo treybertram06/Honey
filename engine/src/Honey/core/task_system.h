@@ -1,8 +1,12 @@
 #pragma once
 
+#include "Honey/core/base.h"
+
 #include <TaskScheduler.h>
 #include <functional>
 #include <cstdint>
+#include <mutex>
+#include <vector>
 
 namespace Honey {
 
@@ -26,6 +30,12 @@ namespace Honey {
         static void enqueue_main(std::function<void()> fn);
         static void pump_main();
 
+        // For long waits (an external process, slow I/O), not CPU work. `work` runs on one dedicated
+        // background thread, one job at a time in submission order, so it never ties up a worker or gets
+        // picked up by a main-thread wait(). `on_done` then runs on the main thread from pump_main().
+        // Main thread only. Jobs still running at shutdown are waited for; their `on_done` is dropped.
+        static void run_background(std::function<void()> work, std::function<void()> on_done = {});
+
         template<typename Func>
         static TaskHandle parallel_for(uint32_t begin,
                                        uint32_t end,
@@ -38,6 +48,24 @@ namespace Honey {
 
         static inline std::mutex s_main_mutex{};
         static inline std::vector<std::function<void()>> s_main_queue;
+
+        // Sleeps on the background thread until a BackgroundTask is pinned to it; runs until shutdown.
+        struct BackgroundLoopTask final : enki::IPinnedTask {
+            void Execute() override;
+        };
+        struct BackgroundTask final : enki::IPinnedTask {
+            std::function<void()> work;
+            std::function<void()> on_done;
+            void Execute() override { if (work) work(); }
+        };
+
+        static void poll_background();
+
+        static inline BackgroundLoopTask s_background_loop{};
+        static inline uint32_t s_background_thread = 0;
+        // Main thread only. Deleted by poll_background() once enkiTS reports them complete, never sooner:
+        // enkiTS still touches a task after Execute() returns.
+        static inline std::vector<Scope<BackgroundTask>> s_background_tasks;
     };
 
 

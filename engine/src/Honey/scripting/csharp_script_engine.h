@@ -2,6 +2,7 @@
 
 #include "Honey/scene/entity.h"
 #include "Honey/core/timestep.h"
+#include <filesystem>
 #include <memory>
 #include <string>
 
@@ -38,8 +39,10 @@ namespace Honey {
         // sources or than HoneyEngine.dll. False when there is nothing to build.
         static bool scripts_are_stale();
 
-        // Runs `dotnet build` on the user script project, then reloads. Returns true on success.
-        static bool build_and_reload();
+        // Runs `dotnet build` on the user script project in `scripts_dir` and waits for it. Touches no engine
+        // state, so it is safe off the main thread (it takes several seconds: the editor runs it in the
+        // background). Does not reload; call reload_scripts() on the main thread afterwards. True on success.
+        static bool build_scripts(const std::filesystem::path& scripts_dir, const std::filesystem::path& engine_dll);
 
         static bool s_quit_requested;
 
