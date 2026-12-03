@@ -1,12 +1,12 @@
 #include "hnpch.h"
 #include "settings.h"
 #include "Honey/math/yaml_glm.h"
+#include "Honey/utils/yaml_utils.h"
 
 #include <yaml-cpp/yaml.h>
 
 namespace Honey {
 
-    template <typename E> struct EnumNames;
     template <> struct EnumNames<GeometryPath> {
         static constexpr std::pair<GeometryPath, const char*> values[] = {
             { GeometryPath::Meshlet, "Meshlet" },
@@ -56,73 +56,7 @@ namespace Honey {
         };
     };
 
-    template <typename E>
-    concept HasEnumNames = requires { EnumNames<E>::values; };
-
-    namespace detail {
-        inline bool iequals(std::string_view a, std::string_view b) {
-            return std::ranges::equal(a, b, [](unsigned char x, unsigned char y) {
-                return std::tolower(x) == std::tolower(y);
-            });
-        }
-    }
-}
-
-namespace YAML {
-    // One converter for every enum that has an EnumNames table
-    template <Honey::HasEnumNames E>
-    struct convert<E> {
-        static Node encode(E value) {
-            for (auto [v, name] : Honey::EnumNames<E>::values)
-                if (v == value) return Node(name);
-            return Node(Honey::EnumNames<E>::values[0].second);
-        }
-        static bool decode(const Node& node, E& out) {
-            if (!node.IsScalar()) return false;
-            const std::string& s = node.Scalar();
-            for (auto [v, name] : Honey::EnumNames<E>::values)
-                if (Honey::detail::iequals(s, name)) { out = v; return true; }
-            return false; // Unknown name: caller warns and keeps current value
-        }
-    };
-}
-
-namespace Honey {
-
     namespace {
-        // Missing file = empty map (not an error). Parse error = false (caller must NOT overwrite the file).
-        bool read_yaml_file(const std::filesystem::path& path, YAML::Node& out) {
-            if (!std::filesystem::exists(path)) { out = YAML::Node(YAML::NodeType::Map); return true; }
-            try {
-                out = YAML::LoadFile(path.string());
-            } catch (const YAML::Exception& e) {
-                HN_CORE_ERROR("Failed to parse {}: {}", path.string(), e.what());
-                return false;
-            }
-            if (!out.IsMap()) out = YAML::Node(YAML::NodeType::Map);   // empty file loads as Null
-            return true;
-        }
-
-        // Write to <path>.tmp, then rename over the original: a crash mid-write never truncates the real file.
-        bool write_yaml_file_atomic(const std::filesystem::path& path, const YAML::Node& root) {
-            std::error_code ec;
-            std::filesystem::create_directories(path.parent_path(), ec);
-
-            auto tmp = path;
-            tmp += ".tmp";
-            {
-                std::ofstream stream(tmp, std::ios::trunc);
-                if (!stream) { HN_CORE_ERROR("Can't write {}", tmp.string()); return false; }
-                YAML::Emitter out;
-                out << root;
-                stream << out.c_str() << '\n';
-                if (!stream.flush()) { HN_CORE_ERROR("Write failed for {}", tmp.string()); return false; }
-            }
-            std::filesystem::rename(tmp, path, ec);   // replaces atomically on POSIX; replace-existing on Windows
-            if (ec) { HN_CORE_ERROR("Can't replace {}: {}", path.string(), ec.message()); return false; }
-            return true;
-        }
-
         struct SettingDesc {
             SettingOwner owner;
             const char* section; // ex: "Renderer"
@@ -306,7 +240,7 @@ namespace Honey {
         HN_PROFILE_FUNCTION();
 
         YAML::Node root;
-        if (!read_yaml_file(path, root))
+        if (!Yaml::read_file(path, root))
             return false;
 
         read_rows(root, get(), SettingOwner::user); // Legacy project-owned keys in this file are ignored
@@ -318,7 +252,7 @@ namespace Honey {
         HN_PROFILE_FUNCTION();
 
         YAML::Node root;
-        if (!read_yaml_file(path, root)) {
+        if (!Yaml::read_file(path, root)) {
             HN_CORE_ERROR("Not overwriting unparseable settings file {}", path.string());
             return false;
         }
@@ -333,7 +267,7 @@ namespace Honey {
         }
 
         write_rows(root, get(), SettingOwner::user);
-        if (!write_yaml_file_atomic(path, root))
+        if (!Yaml::write_file_atomic(path, root))
             return false;
 
         HN_CORE_INFO("Saved user settings to {}", path.string());
@@ -368,7 +302,7 @@ namespace Honey {
         HN_PROFILE_FUNCTION();
 
         YAML::Node root;
-        if (!read_yaml_file(honeyproj, root)) {
+        if (!Yaml::read_file(honeyproj, root)) {
             HN_CORE_ERROR("Not overwriting unparseable project file {}", honeyproj.string());
             return false;
         }
@@ -379,7 +313,7 @@ namespace Honey {
         write_rows(block, get(), SettingOwner::project);
         root["Settings"] = block; // Replaces only this subtree; Game/Window/Project are untouched
 
-        if (!write_yaml_file_atomic(honeyproj, root))
+        if (!Yaml::write_file_atomic(honeyproj, root))
             return false;
 
         s_project_snapshot = get();
@@ -396,13 +330,13 @@ namespace Honey {
     // The API switch needs a restart, so it writes just this one key instead of every pending user tweak.
     bool Settings::write_renderer_api_to_file(const std::filesystem::path& path) {
         YAML::Node root;
-        if (!read_yaml_file(path, root)) {
+        if (!Yaml::read_file(path, root)) {
             HN_CORE_ERROR("Not overwriting unparseable settings file {}", path.string());
             return false;
         }
 
         root["Renderer"]["API"] = YAML::Node(get().renderer.api);
-        if (!write_yaml_file_atomic(path, root))
+        if (!Yaml::write_file_atomic(path, root))
             return false;
 
         HN_CORE_INFO("Updated Renderer.API in settings file: {}", path.string());

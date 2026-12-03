@@ -787,7 +787,7 @@ namespace Honey {
                     if (position_node && position_node.IsSequence() && position_node[0].IsSequence()) {
                         std::vector<float> pos_array;
                         for (const auto& v : position_node[0])
-                            pos_array.push_back(yaml::read_float(v));
+                            pos_array.push_back(Yaml::read_float(v));
                         if (pos_array.size() >= 3) {
                             camera->set_position(glm::vec3(pos_array[0], pos_array[1], pos_array[2]));
                         }
