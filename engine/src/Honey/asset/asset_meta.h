@@ -35,6 +35,9 @@ namespace Honey {
         // `Box.gltf` → `Box.gltf.meta` (full name kept, so Box.gltf and Box.png don't collide).
         static std::filesystem::path path_for(const std::filesystem::path& asset_path);
 
+        // True for a sidecar (`*.meta`, any case).
+        static bool is_meta_path(const std::filesystem::path& path);
+
         // Does not log; the caller decides how loud a problem is. An unknown or missing `Type` reads as
         // AssetType::none (the registry trusts the extension anyway).
         static MetaReadResult read(const std::filesystem::path& meta_path);

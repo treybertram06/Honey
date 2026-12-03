@@ -175,6 +175,8 @@ add_library(engine STATIC
         src/Honey/asset/asset_type.cpp
         src/Honey/asset/asset_meta.h
         src/Honey/asset/asset_meta.cpp
+        src/Honey/asset/asset_registry.h
+        src/Honey/asset/asset_registry.cpp
         src/Honey/core/settings.h
         src/Honey/renderer/sprite.h
         src/Honey/renderer/sprite.cpp

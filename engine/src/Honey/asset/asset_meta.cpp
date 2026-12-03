@@ -1,6 +1,7 @@
 #include "hnpch.h"
 #include "asset_meta.h"
 
+#include "Honey/utils/string_utils.h"
 #include "Honey/utils/yaml_utils.h"
 
 namespace Honey {
@@ -9,6 +10,10 @@ namespace Honey {
         auto p = asset_path;
         p += ".meta";
         return p;
+    }
+
+    bool AssetMeta::is_meta_path(const std::filesystem::path& path) {
+        return StringUtils::iequals(path.extension().string(), ".meta");
     }
 
     MetaReadResult AssetMeta::read(const std::filesystem::path& meta_path) {
