@@ -170,6 +170,11 @@ add_library(engine STATIC
         src/Honey/scene/script_registry.h
         src/Honey/core/uuid.h
         src/Honey/core/uuid.cpp
+        src/Honey/asset/asset_handle.h
+        src/Honey/asset/asset_type.h
+        src/Honey/asset/asset_type.cpp
+        src/Honey/asset/asset_meta.h
+        src/Honey/asset/asset_meta.cpp
         src/Honey/core/settings.h
         src/Honey/renderer/sprite.h
         src/Honey/renderer/sprite.cpp
