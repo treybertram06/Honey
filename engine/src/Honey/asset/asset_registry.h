@@ -29,11 +29,15 @@ namespace Honey {
             uint32_t assets = 0;          // registered
             uint32_t metas_created = 0;
             uint32_t metas_repaired = 0;  // Type field disagreed with the extension and was rewritten
-            uint32_t problems = 0;        // warnings that left something unregistered or orphaned
+            uint32_t handles_reassigned = 0;  // a duplicate (file copied outside the editor) got a fresh handle
+            uint32_t problems = 0;        // warnings that left something unregistered or orphaned (a reassigned
+                                          // duplicate isn't one; a read_only duplicate is)
         };
 
         // Replaces the registry with a fresh scan of `assets_root` (recursive). Idempotent: a second call
-        // on an unchanged folder creates nothing. Logs one warning per problem and one summary line.
+        // on an unchanged folder creates nothing. Files sharing a handle (copied outside the editor): the one with
+        // the oldest .meta mtime keeps it (tie: earlier path), the others get a fresh handle in create_missing or
+        // stay unregistered in read_only. Logs one warning per problem or reassignment and one summary line.
         static ScanResult rebuild(const std::filesystem::path& assets_root, ScanMode mode);
         static void clear();
 
