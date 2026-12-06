@@ -152,6 +152,7 @@ add_library(engine STATIC
         src/Honey/scene/cloth_system.cpp
         src/Honey/utils/platform_utils.h
         src/Honey/utils/string_utils.h
+        src/Honey/utils/path_utils.h
         src/Honey/utils/enum_utils.h
         src/Honey/utils/yaml_utils.h
         src/Honey/utils/yaml_utils.cpp
