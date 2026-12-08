@@ -14,6 +14,7 @@
 #include <glad/glad.h>
 
 #include "Honey/core/settings.h"
+#include "macos_trackpad.h"
 #include "platform/opengl/opengl_context.h"
 #include "platform/vulkan/vk_context.h"
 
@@ -112,6 +113,14 @@ HN_PROFILE_FUNCTION();
             glfwSetWindowPos(m_window, (int)props.pos_x, (int)props.pos_y);
 
         glfwSetWindowUserPointer(m_window, &m_data);
+
+        // GLFW has no trackpad pressure: an AppKit monitor detects deep clicks and feeds them into the same event path.
+        MacOSTrackpad::install([data = &m_data]() {
+            if (!data->event_callback)
+                return;
+            MouseDeepClickEvent event;
+            data->event_callback(event);
+        });
 
         // set glfw callbacks
         glfwSetWindowSizeCallback(m_window, [](GLFWwindow* window, int width, int height) {
@@ -221,6 +230,7 @@ HN_PROFILE_FUNCTION();
 
     void MacOSWindow::shutdown() {
         HN_PROFILE_FUNCTION();
+        MacOSTrackpad::remove();
 
         if (m_context) {
             delete m_context;
@@ -237,6 +247,7 @@ HN_PROFILE_FUNCTION();
     void MacOSWindow::on_update() {
         HN_PROFILE_FUNCTION();
 
+        MacOSTrackpad::new_frame();
         glfwPollEvents();
         m_context->swap_buffers();
     }
@@ -268,6 +279,10 @@ HN_PROFILE_FUNCTION();
             return;
         glfwSetInputMode(m_window, GLFW_CURSOR,
             captured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+    }
+
+    void MacOSWindow::haptic_tick() {
+        MacOSTrackpad::haptic_tick();
     }
 
     bool MacOSWindow::is_cursor_captured() const {

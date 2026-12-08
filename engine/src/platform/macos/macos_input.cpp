@@ -3,6 +3,7 @@
 #include "hnpch.h"
 #include "Honey/core/input.h"
 #include "Honey/core/engine.h"
+#include "platform/macos/macos_trackpad.h"
 
 #include <GLFW/glfw3.h>
 
@@ -18,6 +19,10 @@ namespace Honey {
         auto window = static_cast<GLFWwindow*>(Application::get().get_window().get_native_window());
         auto state = glfwGetMouseButton(window, (int)button);
         return state == GLFW_PRESS;
+    }
+
+    bool Input::is_mouse_deep_clicked() {
+        return MacOSTrackpad::deep_clicked();
     }
 
     std::pair<float, float> Input::get_mouse_position() {

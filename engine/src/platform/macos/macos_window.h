@@ -34,6 +34,7 @@ namespace Honey {
         void set_title(const std::string& title) override { m_data.title = title; glfwSetWindowTitle(m_window, title.c_str()); }
         void set_cursor_captured(bool captured) override;
         bool is_cursor_captured() const override;
+        void haptic_tick() override;
 
     private:
         virtual void init(const WindowProps& props);

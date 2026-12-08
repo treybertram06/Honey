@@ -48,6 +48,17 @@ namespace Honey {
         float m_xoffset, m_yoffset;
     };
 
+    // A quick push on the trackpad while dragging with the left button (macOS Force Touch only; never emitted
+    // elsewhere). Input category only, not mouse: ImGuiLayer swallows mouse events while ImGui wants the mouse,
+    // which is always the case during an ImGui drag.
+    class HONEY_API MouseDeepClickEvent : public Event {
+    public:
+        MouseDeepClickEvent() = default;
+
+        EVENT_CLASS_TYPE(mouse_deep_click)
+        EVENT_CLASS_CATEGORY(event_category_input)
+    };
+
     class HONEY_API MouseButtonEvent : public Event {
     public:
         inline MouseButton get_mouse_button() const { return m_button; }

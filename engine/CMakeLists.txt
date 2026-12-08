@@ -398,9 +398,11 @@ target_link_libraries(engine PRIVATE Honey::DotnetHost)
 # Objective-C++ bridge only on macOS
 # ------------------------------------------------------------------------------
 if(APPLE)
- target_sources(engine PRIVATE src/platform/macos/macos_file_dialog_bridge.mm)
+ target_sources(engine PRIVATE src/platform/macos/macos_file_dialog_bridge.mm
+         src/platform/macos/macos_trackpad.mm)
  set_source_files_properties(
          src/platform/macos/macos_file_dialog_bridge.mm
+         src/platform/macos/macos_trackpad.mm
          PROPERTIES SKIP_PRECOMPILE_HEADERS ON
  )
 endif()
@@ -693,6 +695,12 @@ if(APPLE)
   message(FATAL_ERROR "Could not find Cocoa.framework")
  endif()
  target_link_libraries(engine PRIVATE ${COCOA_FRAMEWORK})
+
+ find_library(IOKIT_FRAMEWORK IOKit)   # macos_trackpad.mm finds the trackpad's actuator
+ if(NOT IOKIT_FRAMEWORK)
+  message(FATAL_ERROR "Could not find IOKit.framework")
+ endif()
+ target_link_libraries(engine PRIVATE ${IOKIT_FRAMEWORK})
 
  execute_process(COMMAND brew --prefix
          OUTPUT_VARIABLE HOMEBREW_PREFIX

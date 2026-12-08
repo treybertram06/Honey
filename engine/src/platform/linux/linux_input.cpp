@@ -22,6 +22,10 @@ namespace Honey {
         return state == GLFW_PRESS;
     }
 
+    bool Input::is_mouse_deep_clicked() {
+        return false;   // no trackpad pressure API used here
+    }
+
     std::pair<float, float> Input::get_mouse_position() {
         auto window = static_cast<GLFWwindow*>(Application::get().get_window().get_native_window());
         double xpos, ypos;

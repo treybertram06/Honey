@@ -55,6 +55,9 @@ namespace Honey {
         virtual void set_cursor_captured(bool captured) = 0;
         virtual bool is_cursor_captured() const = 0;
 
+        // A short, firm trackpad click (macOS Force Touch); no-op elsewhere.
+        virtual void haptic_tick() {}
+
         static Scope<Window> create(const WindowProps& props = WindowProps());
 
     };
