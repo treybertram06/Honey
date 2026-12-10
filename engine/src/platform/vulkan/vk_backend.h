@@ -111,6 +111,13 @@ namespace Honey {
         // vkDeviceWaitIdle races them. Always wait for the device through this helper.
         void device_wait_idle();
 
+        // Holds every shared queue mutex for the returned lock's lifetime. For code we don't control
+        // that submits, presents or waits on the device's queues without our locks (ImGui's
+        // multi-viewport platform windows), so it can't race the upload thread / immediate_submit.
+        [[nodiscard]] std::scoped_lock<std::mutex, std::mutex, std::mutex> lock_all_queues() {
+            return std::scoped_lock(m_shared_graphics_mutex, m_shared_compute_mutex, m_shared_present_mutex);
+        }
+
         // Thread-safe helper for one-off GPU work (uploads, layout transitions, etc.).
         // Serializes through an internal mutex and blocks until completion.
         void immediate_submit(const std::function<void(VkCommandBuffer)>& record);

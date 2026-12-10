@@ -222,8 +222,17 @@ namespace Honey {
 
          if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
              GLFWwindow* backup_current_context = glfwGetCurrentContext();
-             ImGui::UpdatePlatformWindows();
-             ImGui::RenderPlatformWindowsDefault();
+             if (m_api == RendererAPI::API::vulkan) {
+                 // ImGui's Vulkan backend submits, presents and vkDeviceWaitIdle's on our graphics
+                 // queue for its platform windows without our queue mutexes; hold them all so it
+                 // can't race the upload thread or immediate_submit callers.
+                 auto queue_lock = Application::get().get_vulkan_backend().lock_all_queues();
+                 ImGui::UpdatePlatformWindows();
+                 ImGui::RenderPlatformWindowsDefault();
+             } else {
+                 ImGui::UpdatePlatformWindows();
+                 ImGui::RenderPlatformWindowsDefault();
+             }
              glfwMakeContextCurrent(backup_current_context);
          }
     }

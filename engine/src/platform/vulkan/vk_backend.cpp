@@ -715,7 +715,7 @@ namespace Honey {
         if (!m_device)
             return;
 
-        std::scoped_lock lk(m_shared_graphics_mutex, m_shared_compute_mutex, m_shared_present_mutex);
+        auto lk = lock_all_queues();
         vkDeviceWaitIdle(m_device);
     }
 
