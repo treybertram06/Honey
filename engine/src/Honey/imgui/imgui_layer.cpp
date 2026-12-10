@@ -126,6 +126,7 @@ namespace Honey {
                  }
 
                  ImGui_ImplVulkan_Init(&init_info);
+                 vk_backend.set_imgui_renderer_live(true);
              }
 
     void ImGuiLayer::on_detach() {
@@ -137,6 +138,8 @@ namespace Honey {
              ImGui_ImplGlfw_Shutdown();
              break;
          case RendererAPI::API::vulkan:
+             // Clear first: deferred destroys that drain after this must not call into ImGui's renderer.
+             Application::get().get_vulkan_backend().set_imgui_renderer_live(false);
              ImGui_ImplVulkan_Shutdown();
              ImGui_ImplGlfw_Shutdown();
              break;

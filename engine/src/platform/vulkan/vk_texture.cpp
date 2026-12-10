@@ -618,7 +618,8 @@ namespace Honey {
         if (m_backend) {
             m_backend->defer_destroy_texture_resources(retired);
         } else {
-            if (retired.imgui_descriptor_set != VK_NULL_HANDLE) {
+            if (retired.imgui_descriptor_set != VK_NULL_HANDLE &&
+                Application::get().get_vulkan_backend().imgui_renderer_live()) {
                 ImGui_ImplVulkan_RemoveTexture(retired.imgui_descriptor_set);
             }
             if (retired.sampler) {

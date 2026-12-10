@@ -1331,7 +1331,7 @@ namespace Honey {
 
                                      const auto& r = item.resources;
 
-                                     if (r.imgui_descriptor_set != VK_NULL_HANDLE && m_imgui_initialized) {
+                                     if (r.imgui_descriptor_set != VK_NULL_HANDLE && m_imgui_renderer_live) {
                                          ImGui_ImplVulkan_RemoveTexture(r.imgui_descriptor_set);
                                      }
                                      if (r.bindless_index != UINT32_MAX && m_descriptor_heap) {

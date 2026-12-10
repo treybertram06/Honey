@@ -127,7 +127,11 @@ namespace Honey {
 
         float get_max_anisotropy() const { return m_max_anisotropy; }
 
-        bool imgui_initialized() const { return m_imgui_initialized; }
+        // True between ImGui_ImplVulkan_Init and ImGui_ImplVulkan_Shutdown (driven by ImGuiLayer).
+        // Gate every ImGui_ImplVulkan_RemoveTexture on this: once ImGui's renderer is gone, sets still
+        // allocated from m_imgui_descriptor_pool are reclaimed when shutdown_imgui_resources() destroys it.
+        bool imgui_renderer_live() const { return m_imgui_renderer_live; }
+        void set_imgui_renderer_live(bool live) { m_imgui_renderer_live = live; }
 
         static const char* vk_result_to_string(VkResult res);
 
@@ -341,7 +345,8 @@ namespace Honey {
 
         static constexpr uint32_t k_desired_queues_per_family = 4;
 
-        bool m_imgui_initialized = false;
+        bool m_imgui_initialized = false;   // backend-owned ImGui pool + sampler exist
+        bool m_imgui_renderer_live = false; // ImGui's Vulkan renderer is initialized
 
         VkBuffer       m_stream_staging_buffer  = VK_NULL_HANDLE;
         VkDeviceMemory m_stream_staging_memory  = VK_NULL_HANDLE;

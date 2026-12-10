@@ -216,7 +216,7 @@ namespace Honey {
                 return;
             const Retired& r = *retired;
 
-            if (backend->imgui_initialized()) {
+            if (backend->imgui_renderer_live()) {
                 for (VkDescriptorSet set : r.imgui_texture_sets) {
                     if (set) ImGui_ImplVulkan_RemoveTexture(set);
                 }
