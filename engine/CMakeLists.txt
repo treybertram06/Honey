@@ -217,6 +217,8 @@ add_library(engine STATIC
         src/Honey/renderer/material.h
         src/Honey/renderer/mesh.h
         src/Honey/renderer/mesh.cpp
+        src/Honey/renderer/mesh_builder.h
+        src/Honey/renderer/mesh_builder.cpp
         src/Honey/loaders/gltf_loader.h
         src/Honey/loaders/gltf_loader.cpp
         src/platform/vulkan/vk_pipeline_wrapper.h

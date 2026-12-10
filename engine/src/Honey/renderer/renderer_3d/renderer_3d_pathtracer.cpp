@@ -6,6 +6,7 @@
 #include "Honey/renderer/frame_graph_registry.h"
 #include "Honey/renderer/gpu_types.h"
 #include "Honey/renderer/mesh.h"
+#include "Honey/renderer/mesh_builder.h"
 #include "Honey/renderer/renderer.h"
 #include "Honey/renderer/shader_compiler.h"
 #include "Honey/scene/components.h"
@@ -837,7 +838,7 @@ namespace Honey {
             triangles.sType          = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
             triangles.vertexFormat   = VK_FORMAT_R32G32B32_SFLOAT;
             triangles.vertexData.deviceAddress = vbuf_addr;
-            triangles.vertexStride   = 24; // sizeof(VertexPBR) from gltf_loader.cpp
+            triangles.vertexStride   = sizeof(VertexPBR);
             triangles.maxVertex      = max_vertex;
             triangles.indexType      = VK_INDEX_TYPE_UINT32;
             triangles.indexData.deviceAddress  = ibuf_addr;
@@ -954,7 +955,7 @@ namespace Honey {
                     triangles.sType          = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
                     triangles.vertexFormat   = VK_FORMAT_R32G32B32_SFLOAT;
                     triangles.vertexData.deviceAddress = pb.vbuf_addr;
-                    triangles.vertexStride   = 24;
+                    triangles.vertexStride   = sizeof(VertexPBR);
                     triangles.maxVertex      = pb.max_vertex;
                     triangles.indexType      = VK_INDEX_TYPE_UINT32;
                     triangles.indexData.deviceAddress  = pb.ibuf_addr;
