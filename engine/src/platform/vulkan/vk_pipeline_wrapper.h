@@ -55,10 +55,12 @@ namespace Honey {
 
         ~VulkanPipelineWrapper() override
         {
-            if (!m_ctx) return;
-            VkDevice device = m_ctx->get_device();
-            if (device && m_vk.valid())
-                m_vk.destroy(device);
+            if (!m_ctx || !m_vk.valid()) return;
+            // In-flight command buffers may still reference the pipeline: retire it through the
+            // backend's frame-fenced queue instead of stalling the device.
+            m_ctx->get_backend()->defer_destroy([vk = m_vk](VkDevice device) mutable {
+                vk.destroy(device);
+            });
         }
 
         void* get_native_pipeline() const override { return m_vk.pipeline(); }

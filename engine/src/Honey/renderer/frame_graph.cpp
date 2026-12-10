@@ -850,7 +850,8 @@ namespace Honey {
         }
     } // namespace
 
-    void FrameGraphPassContext::bind_heap_pipeline(const Pipeline& pipeline) {
+    void FrameGraphPassContext::bind_heap_pipeline(const Pipeline& pipeline,
+                                                   std::initializer_list<std::string_view> hand_written_bindings) {
         HN_PROFILE_FUNCTION();
         HN_CORE_ASSERT(m_graph && m_pass, "bind_heap_pipeline: null graph/pass");
 
@@ -902,7 +903,9 @@ namespace Honey {
                     }
                 }
 
-                if (resolved == k_invalid_resource && !plan.diagnostics_emitted) {
+                const bool hand_written = std::find(hand_written_bindings.begin(), hand_written_bindings.end(),
+                                                    std::string_view(wanted_shader)) != hand_written_bindings.end();
+                if (resolved == k_invalid_resource && !hand_written && !plan.diagnostics_emitted) {
                     HN_CORE_ERROR("bind_heap_pipeline: pass '{0}' shader samples '{1}' (set {2}, binding {3}) "
                                   "but no declared read binding matches; descriptor will be undefined",
                                   m_pass->name, b.name, b.set, b.binding);

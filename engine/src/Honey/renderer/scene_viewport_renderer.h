@@ -9,6 +9,7 @@
 #include "Honey/scene/entity.h"
 
 #include <functional>
+#include <optional>
 #include <glm/glm.hpp>
 #include <imgui.h>
 
@@ -66,6 +67,9 @@ namespace Honey {
         uint32_t m_width = 1280;
         uint32_t m_height = 720;
         bool m_frame_graph_dirty = true;
+        // Renderer type of the currently compiled graph (unset before the first build): lets a
+        // rebuild skip invalidating renderer paths that neither the old nor the new graph uses.
+        std::optional<RendererSettings::RendererType> m_built_renderer_type;
         uint32_t m_frame_graph_frame_index = 0;
         glm::mat4 m_last_pt_view{0.0f};     // for pathtracer accumulation invalidation
         LightsUBO m_last_pt_lights_ubo{};  // full light state snapshot for change detection

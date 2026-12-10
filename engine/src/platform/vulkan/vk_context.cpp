@@ -361,7 +361,7 @@ namespace Honey {
         // Minimized windows report 0x0 framebuffer; wait until restored.
         wait_for_nonzero_framebuffer_size();
 
-        vkDeviceWaitIdle(reinterpret_cast<VkDevice>(m_device));
+        m_backend->device_wait_idle();
 
         cleanup_swapchain();
         create_swapchain();
@@ -831,7 +831,7 @@ namespace Honey {
     void VulkanContext::wait_idle() {
         if (!m_device)
             return;
-        vkDeviceWaitIdle(reinterpret_cast<VkDevice>(m_device));
+        m_backend->device_wait_idle();
     }
 
     uint64_t VulkanContext::signal_frame_graph_timeline_cpu() {
@@ -1668,7 +1668,7 @@ namespace Honey {
         if (!m_device || !m_swapchain)
             return;
 
-        vkDeviceWaitIdle(m_device);
+        m_backend->device_wait_idle();
 
         //cleanup_pipeline();
 
@@ -1757,7 +1757,7 @@ namespace Honey {
         HN_CORE_INFO("VulkanContext::destroy");
 
         if (m_device) {
-            vkDeviceWaitIdle(reinterpret_cast<VkDevice>(m_device));
+            m_backend->device_wait_idle();
 
             if (m_frame_graph_timeline_semaphore) {
                 vkDestroySemaphore(reinterpret_cast<VkDevice>(m_device),

@@ -169,7 +169,7 @@ namespace Honey {
 
     void Renderer3DLite::shutdown() {
         if (!s_res) return;
-        vkDeviceWaitIdle(s_res->device);
+        s_res->vk_ctx->wait_idle();
         // pipelines reference the layout; destroy them first
         s_res->pipelines.clear();
         s_res->line_pipelines.clear();

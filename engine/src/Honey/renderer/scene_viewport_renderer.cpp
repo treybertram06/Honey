@@ -297,7 +297,18 @@ namespace Honey {
         // are destroyed. Re-registration happens automatically on the first ShadowDraw execution.
         Renderer3DShadow::invalidate_cubemap_resources();
         Renderer3DShadow::invalidate_dir_shadow_resources();
-        Renderer3DPathTracer::invalidate_resources();
+
+        // The path tracer's invalidate stalls the whole device and throws away every BLAS, so only
+        // pay for it when the path-tracing graph is being torn down or brought up. A plain viewport
+        // resize under it doesn't need it either: the trace executor recreates its accumulation
+        // image and wavefront buffers on a size change.
+        using RendererType = RendererSettings::RendererType;
+        const bool pt_entering = m_settings.renderer_type == RendererType::pathtracing &&
+                                 m_built_renderer_type != RendererType::pathtracing;
+        const bool pt_leaving  = m_built_renderer_type == RendererType::pathtracing &&
+                                 m_settings.renderer_type != RendererType::pathtracing;
+        if (pt_entering || pt_leaving)
+            Renderer3DPathTracer::invalidate_resources();
 
         FGCompileDiagnostics diags;
         FGCompileOptions options{};
@@ -346,6 +357,7 @@ namespace Honey {
 
         FrameGraphLoader::log_diagnostics(diags, "Scene Viewport Frame Graph Rebuild");
         m_frame_graph_dirty = false;
+        m_built_renderer_type = m_settings.renderer_type;
     }
 
     bool fill_runtime_camera(SceneViewportRenderContext& ctx, Scene& scene, Timestep ts) {

@@ -338,7 +338,7 @@ namespace Honey {
             for (uint8_t i = 0; i < PathTracerResources::k_pt_frames; i++) {
                 if (N == s_res->frame_slots[i].path_buf_capacity) continue;
 
-                vkDeviceWaitIdle(device);
+                s_res->vk_ctx->wait_idle();
 
                 auto& slot = s_res->frame_slots[i];
 
@@ -642,7 +642,7 @@ namespace Honey {
             // Wait for all in-flight frames to complete before destroying images that may
             // still be referenced by in-flight command buffers or descriptor sets.
             if (s_res->accum_image != VK_NULL_HANDLE)
-                vkDeviceWaitIdle(s_res->vk_ctx->get_device());
+                s_res->vk_ctx->wait_idle();
             destroy_accum_image();
 
             alloc_storage_image(w, h, VK_FORMAT_R32G32B32A32_SFLOAT,
@@ -2235,7 +2235,7 @@ namespace Honey {
         if (!s_res) return;
 
         VkDevice device = s_res->vk_ctx->get_device();
-        vkDeviceWaitIdle(device);
+        s_res->vk_ctx->wait_idle();
 
         for (auto& [mesh, blas] : s_res->blas_cache) {
             s_res->fn_destroy_as(device, blas.handle, nullptr);
@@ -2381,7 +2381,7 @@ namespace Honey {
         if (!s_res) return;
 
         VkDevice device = s_res->vk_ctx->get_device();
-        vkDeviceWaitIdle(device);
+        s_res->vk_ctx->wait_idle();
 
         for (auto& [mesh, blas] : s_res->blas_cache) {
             s_res->fn_destroy_as(device, blas.handle, nullptr);

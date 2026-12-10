@@ -96,7 +96,8 @@ namespace Honey {
         if (!m_device)
             return;
 
-        vkDeviceWaitIdle(m_device);
+        if (m_context)
+            m_context->wait_idle();
 
         destroy_pipelines();
         destroy_descriptors();

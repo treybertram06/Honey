@@ -119,12 +119,11 @@ namespace Honey {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vk_pipe);
             vkCmdSetViewport(cmd, 0, 1, &vp);
             vkCmdSetScissor(cmd, 0, 1, &sc);
-            ctx.bind_heap_pipeline(*pipe);
-
             // IconInstances (set=1, binding=2) has no matching .hnfg read binding by design - it's an
             // ad-hoc per-frame CPU-built SSBO, not a frame-graph-tracked resource - so bind_heap_pipeline
             // reserves the slot (via shader reflection) but leaves it unwritten. Hand-write it at the
             // exact offset reflection assigned it, not a guessed index into the whole pass block.
+            ctx.bind_heap_pipeline(*pipe, { "IconInstances" });
             auto* heap = s_res->vk_ctx->get_backend()->get_descriptor_heap();
             auto pass_alloc = ctx.get_pass_descriptor_allocation();
             const uint32_t binding_offset = ctx.get_pass_binding_block_offset(1, 2);

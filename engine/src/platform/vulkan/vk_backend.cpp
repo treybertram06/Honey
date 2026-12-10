@@ -213,7 +213,7 @@ namespace Honey {
 
         if (device) {
             stop_upload_thread();
-            vkDeviceWaitIdle(device);
+            device_wait_idle();
 
             // Ensure queued uploads complete and callbacks run before resource teardown.
             flush_stream_uploads_blocking();
@@ -708,6 +708,15 @@ namespace Honey {
         HN_CORE_ASSERT(r == VK_SUCCESS, "vkWaitForFences failed (immediate_submit)");
 
         vkFreeCommandBuffers(m_device, m_immediate_command_pool, 1, &cmd);
+    }
+
+    void VulkanBackend::device_wait_idle() {
+        HN_PROFILE_FUNCTION();
+        if (!m_device)
+            return;
+
+        std::scoped_lock lk(m_shared_graphics_mutex, m_shared_compute_mutex, m_shared_present_mutex);
+        vkDeviceWaitIdle(m_device);
     }
 
     void VulkanBackend::release_queue_lease(const VulkanQueueLease& lease) {
@@ -1285,6 +1294,24 @@ namespace Honey {
         m_deferred_destroy_items.push_back(item);
     }
 
+    void VulkanBackend::defer_destroy(std::function<void(VkDevice)> destroy) {
+        if (!destroy)
+            return;
+
+        if (!m_initialized || !m_device) {
+            destroy(m_device);
+            return;
+        }
+
+        std::scoped_lock lock(m_deferred_destroy_mutex);
+
+        DeferredDestroyItem item{};
+        item.retire_frame = m_completed_frame_counter + k_deferred_destroy_frame_lag;
+        item.destroy = std::move(destroy);
+
+        m_deferred_destroy_items.push_back(std::move(item));
+    }
+
     void VulkanBackend::collect_deferred_destroys_locked(uint64_t completedFrame) {
         if (!m_device) {
             m_deferred_destroy_items.clear();
@@ -1296,6 +1323,11 @@ namespace Honey {
                                  [&](const DeferredDestroyItem& item) {
                                      if (item.retire_frame > completedFrame)
                                          return false;
+
+                                     if (item.destroy) {
+                                         item.destroy(m_device);
+                                         return true;
+                                     }
 
                                      const auto& r = item.resources;
 

@@ -178,62 +178,72 @@ namespace Honey {
             return;
         }
 
-        VkDevice device = m_device;
-        HN_CORE_ASSERT(device == m_backend->get_device(),
+        HN_CORE_ASSERT(m_device == m_backend->get_device(),
                                    "VulkanFramebuffer::destroy: device mismatch (backend was probably shut down earlier)");
 
-        m_imgui_texture_sets.clear();
-        m_per_layer_depth_views.clear();
-        m_per_layer_framebuffers.clear();
-        m_cube_array_view = VK_NULL_HANDLE;
-        m_depth_comparison_sampler = VK_NULL_HANDLE;
+        // Move every handle out of the framebuffer and retire them through the backend's
+        // frame-fenced queue: in-flight command buffers (and this frame's ImGui draw data, via
+        // the ImGui texture sets) may still reference them, so they can't be freed right now,
+        // and stalling the whole device with vkDeviceWaitIdle on every resize is what we avoid.
+        struct Retired {
+            VkFramebuffer                framebuffer = VK_NULL_HANDLE;
+            VkRenderPass                 render_pass = VK_NULL_HANDLE;
+            std::vector<ImageAttachment> color_attachments;
+            ImageAttachment              depth_attachment{};
+            VkImageView                  depth_sampler_view = VK_NULL_HANDLE;
+            VkImageView                  cube_array_view = VK_NULL_HANDLE;
+            VkSampler                    depth_comparison_sampler = VK_NULL_HANDLE;
+            std::vector<VkFramebuffer>   per_layer_framebuffers;
+            std::vector<VkImageView>     per_layer_depth_views;
+            std::vector<VkDescriptorSet> imgui_texture_sets;
+        };
 
-        if (m_framebuffer) {
-            vkDestroyFramebuffer(device, m_framebuffer, nullptr);
-            m_framebuffer = VK_NULL_HANDLE;
-        }
+        auto retired = CreateRef<Retired>();
+        retired->framebuffer              = std::exchange(m_framebuffer, VK_NULL_HANDLE);
+        retired->render_pass              = std::exchange(m_render_pass, VK_NULL_HANDLE);
+        retired->color_attachments        = std::exchange(m_color_attachments, {});
+        retired->depth_attachment         = std::exchange(m_depth_attachment, {});
+        retired->depth_sampler_view       = std::exchange(m_depth_sampler_view, VK_NULL_HANDLE);
+        retired->cube_array_view          = std::exchange(m_cube_array_view, VK_NULL_HANDLE);
+        retired->depth_comparison_sampler = std::exchange(m_depth_comparison_sampler, VK_NULL_HANDLE);
+        retired->per_layer_framebuffers   = std::exchange(m_per_layer_framebuffers, {});
+        retired->per_layer_depth_views    = std::exchange(m_per_layer_depth_views, {});
+        retired->imgui_texture_sets       = std::exchange(m_imgui_texture_sets, {});
 
-        if (m_render_pass) {
-            vkDestroyRenderPass(device, m_render_pass, nullptr);
-            m_render_pass = VK_NULL_HANDLE;
-        }
+        VulkanBackend* backend = m_backend;
+        m_backend->defer_destroy([retired, backend](VkDevice device) {
+            if (!device)
+                return;
+            const Retired& r = *retired;
 
-        for (auto& att : m_color_attachments) {
-            if (att.view)   vkDestroyImageView(device, att.view, nullptr);
-            if (att.image)  vkDestroyImage(device, att.image, nullptr);
-            if (att.memory) vkFreeMemory(device, att.memory, nullptr);
-            att = {};
-        }
-        m_color_attachments.clear();
+            if (backend->imgui_initialized()) {
+                for (VkDescriptorSet set : r.imgui_texture_sets) {
+                    if (set) ImGui_ImplVulkan_RemoveTexture(set);
+                }
+            }
 
-        if (m_depth_comparison_sampler) {
-            vkDestroySampler(device, m_depth_comparison_sampler, nullptr);
-            m_depth_comparison_sampler = VK_NULL_HANDLE;
-        }
+            for (VkFramebuffer fb : r.per_layer_framebuffers) {
+                if (fb) vkDestroyFramebuffer(device, fb, nullptr);
+            }
+            if (r.framebuffer) vkDestroyFramebuffer(device, r.framebuffer, nullptr);
+            if (r.render_pass) vkDestroyRenderPass(device, r.render_pass, nullptr);
 
-        if (m_cube_array_view) {
-            vkDestroyImageView(device, m_cube_array_view, nullptr);
-            m_cube_array_view = VK_NULL_HANDLE;
-        }
+            for (VkImageView v : r.per_layer_depth_views) {
+                if (v) vkDestroyImageView(device, v, nullptr);
+            }
+            if (r.cube_array_view)          vkDestroyImageView(device, r.cube_array_view, nullptr);
+            if (r.depth_sampler_view)       vkDestroyImageView(device, r.depth_sampler_view, nullptr);
+            if (r.depth_comparison_sampler) vkDestroySampler(device, r.depth_comparison_sampler, nullptr);
 
-        for (auto fb : m_per_layer_framebuffers) {
-            if (fb) vkDestroyFramebuffer(device, fb, nullptr);
-        }
-        m_per_layer_framebuffers.clear();
-
-        for (auto v : m_per_layer_depth_views) {
-            if (v) vkDestroyImageView(device, v, nullptr);
-        }
-        m_per_layer_depth_views.clear();
-
-        if (m_depth_sampler_view) {
-            vkDestroyImageView(device, m_depth_sampler_view, nullptr);
-            m_depth_sampler_view = VK_NULL_HANDLE;
-        }
-        if (m_depth_attachment.view)   vkDestroyImageView(device, m_depth_attachment.view, nullptr);
-        if (m_depth_attachment.image)  vkDestroyImage(device, m_depth_attachment.image, nullptr);
-        if (m_depth_attachment.memory) vkFreeMemory(device, m_depth_attachment.memory, nullptr);
-        m_depth_attachment = {};
+            for (const ImageAttachment& att : r.color_attachments) {
+                if (att.view)   vkDestroyImageView(device, att.view, nullptr);
+                if (att.image)  vkDestroyImage(device, att.image, nullptr);
+                if (att.memory) vkFreeMemory(device, att.memory, nullptr);
+            }
+            if (r.depth_attachment.view)   vkDestroyImageView(device, r.depth_attachment.view, nullptr);
+            if (r.depth_attachment.image)  vkDestroyImage(device, r.depth_attachment.image, nullptr);
+            if (r.depth_attachment.memory) vkFreeMemory(device, r.depth_attachment.memory, nullptr);
+        });
     }
 
     void VulkanFramebuffer::invalidate() {
@@ -242,9 +252,8 @@ namespace Honey {
         HN_CORE_ASSERT(m_backend && m_backend->initialized(), "VulkanFramebuffer::invalidate: backend not initialized");
         HN_CORE_ASSERT(m_spec.width > 0 && m_spec.height > 0, "VulkanFramebuffer: width/height must be > 0");
 
-        if (m_device)
-            vkDeviceWaitIdle(m_device);
-
+        // No device stall: destroy() retires the old handles through the backend's
+        // frame-fenced deferred-destroy queue.
         destroy();
         ++m_resource_generation;
 

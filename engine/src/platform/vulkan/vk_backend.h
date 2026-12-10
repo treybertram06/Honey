@@ -105,6 +105,12 @@ namespace Honey {
         std::mutex& graphics_mutex() { return m_shared_graphics_mutex; }
         std::mutex& present_mutex() { return m_shared_present_mutex; }
 
+        // vkDeviceWaitIdle requires host access to *every* VkQueue of the device to be externally
+        // synchronized (it behaves like vkQueueWaitIdle on all of them). Other threads (upload thread,
+        // immediate_submit callers) submit to shared queues under the mutexes above, so a raw
+        // vkDeviceWaitIdle races them. Always wait for the device through this helper.
+        void device_wait_idle();
+
         // Thread-safe helper for one-off GPU work (uploads, layout transitions, etc.).
         // Serializes through an internal mutex and blocks until completion.
         void immediate_submit(const std::function<void(VkCommandBuffer)>& record);
@@ -176,6 +182,14 @@ namespace Honey {
         };
 
         void defer_destroy_texture_resources(const RetiredTextureResources& resources);
+
+        // Generic frame-fenced retirement: `destroy` runs once k_deferred_destroy_frame_lag frames
+        // have retired on the GPU (or at shutdown via flush_deferred_destroys), so callers can free
+        // handles that in-flight command buffers may still reference without stalling the device.
+        // Runs immediately if the backend is not initialized. `destroy` must not call back into the
+        // deferred-destroy API (it runs under m_deferred_destroy_mutex).
+        void defer_destroy(std::function<void(VkDevice)> destroy);
+
         void notify_frame_completed();
 
         VkSemaphore get_stream_timeline_semaphore() const { return m_stream_timeline_semaphore; }
@@ -350,6 +364,7 @@ namespace Honey {
         struct DeferredDestroyItem {
             uint64_t retire_frame = 0;
             RetiredTextureResources resources{};
+            std::function<void(VkDevice)> destroy{}; // generic retirement (defer_destroy)
         };
 
         std::mutex m_deferred_destroy_mutex{};

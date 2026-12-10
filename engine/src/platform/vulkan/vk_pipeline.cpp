@@ -166,8 +166,8 @@ namespace Honey {
         if (!device)
             return;
 
-        vkDeviceWaitIdle(device);
-
+        // Destroys immediately: the caller must guarantee the GPU no longer uses this pipeline
+        // (VulkanPipelineWrapper retires it through VulkanBackend::defer_destroy).
         if (m_pipeline) {
             vkDestroyPipeline(device, reinterpret_cast<VkPipeline>(m_pipeline), nullptr);
             m_pipeline = nullptr;

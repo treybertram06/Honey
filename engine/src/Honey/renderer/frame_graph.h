@@ -365,7 +365,11 @@ namespace Honey {
         // heap-mode pipeline: resolves this pass's declared reads against the pipeline's reflection,
         // writes every transient descriptor into the heap, and pushes the block base via
         // vkCmdPushDataEXT. The executor then only needs to draw. No-op for non-heap-mode pipelines.
-        void bind_heap_pipeline(const Pipeline& pipeline);
+        // `hand_written_bindings` names shader bindings (reflection names, e.g. an SSBO's block
+        // name) that the executor writes itself after this call (see get_pass_binding_block_offset),
+        // so they aren't reported as missing .hnfg read bindings. The slot is reserved either way.
+        void bind_heap_pipeline(const Pipeline& pipeline,
+                                std::initializer_list<std::string_view> hand_written_bindings = {});
 
         // Escape hatch: the transient block allocated by the last bind_heap_pipeline this frame,
         // for passes that must hand-write an extra descriptor. Default: no executor needs it.
