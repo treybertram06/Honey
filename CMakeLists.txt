@@ -133,15 +133,15 @@ function(set_fast_math_flags tgt)
                 $<$<CONFIG:Release>:/arch:AVX2 /fp:fast>
         )
     else()
-        if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64")
-            # Apple Silicon: use safe ARM64 optimization flags
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64|ARM64)$")
+            # ARM64 (Apple Silicon on macOS or Asahi Linux, other aarch64): no AVX2/FMA flags
             target_compile_options(${tgt} PRIVATE
                     $<$<CONFIG:Release>:-ffp-contract=fast
                     -fno-math-errno -funsafe-math-optimizations
                     -fno-trapping-math>
             )
         else()
-            # x86_64 or other architectures: enable AVX2/FMA
+            # x86_64: enable AVX2/FMA
             target_compile_options(${tgt} PRIVATE
                     $<$<CONFIG:Release>:-mavx2 -mfma -ffp-contract=fast
                     -fno-math-errno -funsafe-math-optimizations
