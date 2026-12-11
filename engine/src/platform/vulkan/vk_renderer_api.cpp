@@ -412,9 +412,7 @@ namespace Honey {
     }
 
     void VulkanRendererAPI::free_meshlet_heap_blocks(GlobalMeshletBuffers& bufs) {
-        auto* ctx = get_vulkan_context();
-        if (!ctx) return;
-        auto* backend = ctx->get_backend();
+        auto& backend = Application::get().get_vulkan_backend();
 
         // Frame-fenced like bindless texture indices: a prior frame's command buffer may still be
         // reading this block, so the actual free_persistent_block happens once k_deferred_destroy_frame_lag
@@ -423,7 +421,7 @@ namespace Honey {
             if (!block.valid) continue;
             VulkanBackend::RetiredTextureResources retired{};
             retired.persistent_block = VulkanDescriptorHeap::Allocation{block.offset, block.size, block.stride};
-            backend->defer_destroy_texture_resources(retired);
+            backend.defer_destroy_texture_resources(retired);
             block = {};
         }
     }

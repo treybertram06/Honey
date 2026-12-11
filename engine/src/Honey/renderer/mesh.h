@@ -81,7 +81,11 @@ namespace Honey {
     public:
         Mesh() = default;
         explicit Mesh(std::string name);
-        ~Mesh() = default;
+        ~Mesh();
+
+        // Owns its descriptor heap blocks, so a copy would free them twice.
+        Mesh(const Mesh&) = delete;
+        Mesh& operator=(const Mesh&) = delete;
 
         static Ref<Mesh> create(std::string name = {});
 
