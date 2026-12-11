@@ -12,6 +12,7 @@
 #include <entt/entt.hpp>
 
 #include "box2d/id.h"
+#include "Honey/asset/asset_handle.h"
 #include "Honey/loaders/gltf_loader.h"
 #include "Honey/renderer/mesh.h"
 #include "Honey/renderer/slug_font.h"
@@ -111,6 +112,7 @@ namespace Honey {
         glm::vec4 color = {1.0f, 1.0f, 1.0f, 1.0f};
 
         Ref<Mesh> mesh;
+        AssetHandle mesh_handle;   // Only built-in meshes for now. If set, the paths below are ignored on load.
         std::filesystem::path mesh_path;
         std::filesystem::path gltf_source_path;
         std::string           gltf_node_name;

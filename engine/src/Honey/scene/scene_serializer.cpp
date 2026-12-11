@@ -13,6 +13,7 @@
 #include "Honey/core/asset_paths.h"
 #include "Honey/core/task_system.h"
 #include "Honey/loaders/gltf_loader.h"
+#include "Honey/renderer/primitive_meshes.h"
 
 
 namespace Honey {
@@ -100,6 +101,8 @@ namespace Honey {
 
             auto& mr = entity.get_component<MeshRendererComponent>();
             out << YAML::Key << "Color" << YAML::Value << mr.color;
+            if (mr.mesh_handle.is_valid())
+                out << YAML::Key << "Mesh" << YAML::Value << mr.mesh_handle.to_string();
             out << YAML::Key << "MeshPath" << YAML::Value
                 << AssetPaths::to_portable(mr.mesh_path);
             out << YAML::Key << "GltfSourcePath" << YAML::Value << AssetPaths::to_portable(mr.gltf_source_path);
@@ -665,7 +668,19 @@ namespace Honey {
             std::string gltf_source_path_str = portable_to_string(mesh_node["GltfSourcePath"].as<std::string>(""));
             std::string gltf_node_name_str = mesh_node["GltfNodeName"].as<std::string>("");
 
-            if (!gltf_source_path_str.empty() && !gltf_node_name_str.empty()) {
+            if (auto handle_node = mesh_node["Mesh"]) {
+                const std::string handle_str = handle_node.as<std::string>();
+                const auto handle = AssetHandle::from_string(handle_str);
+                if (!handle) {
+                    add_issue("MeshRendererComponent", "Mesh '" + handle_str + "' is not a valid asset handle");
+                    return;
+                }
+                // Kept even if it doesn't resolve, so saving the scene doesn't lose the reference.
+                mr.mesh_handle = *handle;
+                mr.mesh = PrimitiveMeshes::get(*handle);
+                if (!mr.mesh)
+                    add_issue("MeshRendererComponent", "Missing asset: no built-in mesh has handle " + handle_str, true);
+            } else if (!gltf_source_path_str.empty() && !gltf_node_name_str.empty()) {
                 mr.gltf_source_path = gltf_source_path_str;
                 mr.gltf_node_name   = gltf_node_name_str;
                 if (!check_asset_exists("MeshRendererComponent", gltf_source_path_str))
