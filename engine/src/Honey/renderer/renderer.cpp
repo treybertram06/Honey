@@ -2,6 +2,7 @@
 #include "Honey/core/asset_paths.h"
 #include "renderer.h"
 #include "present_pass.h"
+#include "primitive_meshes.h"
 #include "renderer_2d.h"
 #include "renderer_3d/renderer_3d.h"
 #include "renderer_3d/debug_renderer_3d.h"
@@ -100,6 +101,7 @@ namespace Honey {
             break;
         }
 
+        PrimitiveMeshes::shutdown();
         TextureCache::get().clear();
 
         if (RendererAPI::get_api() == RendererAPI::API::vulkan) {

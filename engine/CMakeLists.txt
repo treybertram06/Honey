@@ -172,6 +172,7 @@ add_library(engine STATIC
         src/Honey/core/uuid.h
         src/Honey/core/uuid.cpp
         src/Honey/asset/asset_handle.h
+        src/Honey/asset/builtin_assets.h
         src/Honey/asset/asset_type.h
         src/Honey/asset/asset_type.cpp
         src/Honey/asset/asset_meta.h
@@ -219,6 +220,8 @@ add_library(engine STATIC
         src/Honey/renderer/mesh.cpp
         src/Honey/renderer/mesh_builder.h
         src/Honey/renderer/mesh_builder.cpp
+        src/Honey/renderer/primitive_meshes.h
+        src/Honey/renderer/primitive_meshes.cpp
         src/Honey/loaders/gltf_loader.h
         src/Honey/loaders/gltf_loader.cpp
         src/platform/vulkan/vk_pipeline_wrapper.h

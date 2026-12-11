@@ -18,17 +18,20 @@ namespace Honey {
     // expected, or vice versa. Default-constructed = null (0); generate() makes a new random one.
     class AssetHandle {
     public:
-        AssetHandle() = default;
-        explicit AssetHandle(uint64_t value) : m_value(value) {}
+        // Values below this are reserved for the engine's built-in assets (asset/builtin_assets.h).
+        static constexpr uint64_t k_first_generated = 0x10000;
+
+        constexpr AssetHandle() = default;
+        constexpr explicit AssetHandle(uint64_t value) : m_value(value) {}
 
         static AssetHandle generate() {
             uint64_t v;
-            do { v = UUID(); } while (v == 0);   // 0 is reserved for null
+            do { v = UUID(); } while (v < k_first_generated);   // also never null (0)
             return AssetHandle(v);
         }
 
-        uint64_t value() const { return m_value; }
-        bool is_valid() const { return m_value != 0; }
+        constexpr uint64_t value() const { return m_value; }
+        constexpr bool is_valid() const { return m_value != 0; }
 
         bool operator==(const AssetHandle&) const = default;
 
