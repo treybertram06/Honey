@@ -60,8 +60,8 @@ namespace Honey {
 
             static constexpr uint32_t k_max_rt_textures = 512;
 
-            // Texture descriptors — partially bound array, updated once per frame.
-            // Keyed by VkImageView so we can detect changes without re-uploading.
+            // This frame's textures, in the order their material indices refer to. Each frame slot's
+            // descriptors are only rewritten when this differs from PerFrameSlot::described_textures.
             std::vector<std::pair<VkImageView, VkSampler>> bound_textures;
             // O(1) dedup index alongside bound_textures.
             std::unordered_map<VkImageView, int> texture_index_map;
@@ -163,6 +163,8 @@ namespace Honey {
                 VkDeviceMemory path_shadow_end_mem = VK_NULL_HANDLE;
                 uint32_t path_buf_capacity = 0;
                 bool wf_desc_dirty = false;
+                // Texture list this slot's descriptors were last marked dirty for.
+                std::vector<std::pair<VkImageView, VkSampler>> described_textures;
 
                 // Queue + hit-record buffers
                 VkBuffer extend_queue_buf = VK_NULL_HANDLE; // uint[n]
@@ -1216,6 +1218,15 @@ namespace Honey {
                     inst.accelerationStructureReference         = blas.device_address;
                     s_res->frame_instances.push_back(inst);
                 }
+            }
+
+            // Texture indices follow entity order, which can change while the instance count doesn't (pressing play
+            // copies the scene), so the TLAS being reused says nothing about the texture descriptors. Checked before
+            // the no-instances return below, so a view that is destroyed and recreated with the same handle while a
+            // scene loads still counts as a change.
+            if (fs.described_textures != s_res->bound_textures) {
+                fs.described_textures = s_res->bound_textures;
+                fs.wf_desc_dirty = true;
             }
 
             // Upload host data to persistently-mapped GPU-visible buffers.
