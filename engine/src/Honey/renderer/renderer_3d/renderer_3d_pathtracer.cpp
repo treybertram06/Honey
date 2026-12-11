@@ -70,8 +70,10 @@ namespace Honey {
             VkDeviceMemory lights_memory = VK_NULL_HANDLE;
             void* lights_mapped = nullptr;
 
-            // One BLAS per unique Submesh* (keyed by pointer so it invalidates when mesh is replaced).
+            // One BLAS per unique Submesh*. A freed submesh's address can be reused by a new one, so entries whose mesh
+            // is gone must be evicted (evict_dead_blas) before the cache is looked up.
             struct BlasEntry {
+                std::weak_ptr<const Mesh> mesh; // owner of the key
                 VkAccelerationStructureKHR handle = VK_NULL_HANDLE;
                 VkBuffer buffer = VK_NULL_HANDLE;
                 VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -743,6 +745,7 @@ namespace Honey {
             vkBindBufferMemory(device, fs.geometry_lookup_buffer, fs.geometry_lookup_memory, 0);
             vkMapMemory(device, fs.geometry_lookup_memory, 0, size, 0, &fs.geometry_lookup_mapped);
             fs.geometry_lookup_capacity = count;
+            fs.wf_desc_dirty = true;
         }
 
         static void ensure_material_buffer(uint32_t count) {
@@ -775,6 +778,7 @@ namespace Honey {
             vkBindBufferMemory(device, fs.material_buffer, fs.material_memory, 0);
             vkMapMemory(device, fs.material_memory, 0, size, 0, &fs.material_mapped);
             fs.material_capacity = count;
+            fs.wf_desc_dirty = true;
         }
 
         // Grows a generic device-local scratch buffer to at least `needed` bytes.
@@ -1123,6 +1127,30 @@ namespace Honey {
             s_res->pending_blas.clear();
         }
 
+        // Drops every BLAS whose mesh has been destroyed (scene switch, mesh replaced). Frames in flight may still trace
+        // against them, so they are retired through the backend's frame-fenced queue.
+        static void evict_dead_blas() {
+            auto* backend = s_res->vk_ctx->get_backend();
+            const size_t evicted = std::erase_if(s_res->blas_cache, [&](const auto& item) {
+                const PathTracerResources::BlasEntry& blas = item.second;
+                if (!blas.mesh.expired())
+                    return false;
+
+                backend->defer_destroy([handle = blas.handle, buffer = blas.buffer, memory = blas.memory,
+                                        destroy_as = s_res->fn_destroy_as](VkDevice device) {
+                    destroy_as(device, handle, nullptr);
+                    vkDestroyBuffer(device, buffer, nullptr);
+                    vkFreeMemory(device, memory, nullptr);
+                });
+                return true;
+            });
+
+            // Never refit a TLAS that still contains evicted BLASes, even if the new scene has as many instances.
+            if (evicted > 0)
+                for (auto& slot : s_res->frame_slots)
+                    slot.tlas_last_instance_count = UINT32_MAX;
+        }
+
         // CPU-only: iterates the scene, uploads instance/material/geo data, prepares TLAS state.
         // New BLASes are allocated but not built — they are appended to pending_blas.
         // Returns false if the scene has no renderable instances.
@@ -1136,6 +1164,8 @@ namespace Honey {
             s_res->bound_textures.clear();
             s_res->texture_index_map.clear();
             s_res->pending_blas.clear();
+
+            evict_dead_blas();
 
             auto view = scene->get_registry().view<TransformComponent, MeshRendererComponent>();
             for (auto entity : view) {
@@ -1166,8 +1196,11 @@ namespace Honey {
                         + (VkDeviceAddress)sm.meshlets.flat_index_first * 3u * sizeof(uint32_t);
 
                     // Allocate BLAS if not cached — GPU build is deferred to build_and_compact_pending_blas().
-                    if (!s_res->blas_cache.count(&sm))
-                        s_res->blas_cache[&sm] = alloc_blas_entry(&sm, vbuf_addr, ibuf_addr, tri_count, max_vertex);
+                    if (!s_res->blas_cache.count(&sm)) {
+                        auto entry = alloc_blas_entry(&sm, vbuf_addr, ibuf_addr, tri_count, max_vertex);
+                        entry.mesh = mrc.mesh;
+                        s_res->blas_cache[&sm] = std::move(entry);
+                    }
 
                     auto& blas = s_res->blas_cache.at(&sm);
 
