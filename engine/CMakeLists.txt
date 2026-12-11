@@ -215,6 +215,8 @@ add_library(engine STATIC
         src/Honey/renderer/pipeline.cpp
         src/Honey/ui/notifications.h
         src/Honey/ui/notifications.cpp
+        src/Honey/ui/ui_metrics.h
+        src/Honey/ui/ui_metrics.cpp
         src/Honey/renderer/material.h
         src/Honey/renderer/mesh.h
         src/Honey/renderer/mesh.cpp

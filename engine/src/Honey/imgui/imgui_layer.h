@@ -5,6 +5,8 @@
 #include "../core/layer.h"
 #include "Honey/renderer/renderer_api.h"
 
+#include <imgui.h>
+
 namespace Honey {
 
     enum class UITheme {
@@ -53,12 +55,19 @@ namespace Honey {
     private:
         void init_opengl_backend();
         void init_vulkan_backend();
+        // Re-applies style sizes and font scale when the window's DPI or the user's UIScale changed.
+        // Must run outside a frame (before ImGui::NewFrame).
+        void update_scale();
 
         bool m_block_events = true;
         float m_time = 0.0f;
         UITheme m_current_theme = UITheme::Monochrome;
         RendererAPI::API m_api = RendererAPI::API::none;
         UIAccentPalette m_accent_palette{};
+
+        ImGuiStyle m_base_style{};      // unscaled sizes; its colors are ignored (themes own those)
+        float m_applied_dpi = 0.0f;
+        float m_applied_user_scale = 0.0f;
 
     };
 

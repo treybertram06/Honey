@@ -127,6 +127,7 @@ namespace Honey {
         float clamp_aa_edge(float v)     { return std::clamp(v, 0.063f, 0.333f); }
         float clamp_aa_edge_min(float v) { return std::clamp(v, 0.0312f, 0.0833f); }
         int   clamp_substeps(int v)      { return std::max(v, 1); }
+        float clamp_ui_scale(float v)    { return std::clamp(v, 0.5f, 3.0f); }
 
 // Deduces T from the member expression so rows only name the member once.
 // Two macros instead of one variadic: __VA_OPT__ needs /Zc:preprocessor on MSVC.
@@ -182,6 +183,7 @@ namespace Honey {
                     HN_SETTING(user, "Window", "PosX",   window.pos_x),
                     HN_SETTING(user, "Window", "PosY",   window.pos_y),
                     HN_SETTING(user, "Editor", "GizmoIconSize", editor.gizmo_icon_size),
+                    HN_SETTING_CLAMPED(user, "Editor", "UIScale", editor.ui_scale, &clamp_ui_scale),
                 };
                 rows.push_back(legacy_fullscreen_row());
                 validate_schema(rows);

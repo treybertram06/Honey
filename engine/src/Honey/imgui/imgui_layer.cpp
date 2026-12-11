@@ -17,6 +17,7 @@
 
 #include "platform/vulkan/vk_context.h"
 #include "Honey/core/asset_paths.h"
+#include "Honey/core/settings.h"
 
 
 namespace Honey {
@@ -73,6 +74,11 @@ namespace Honey {
              break;
          }
 
+         // Snapshot before any scaling: update_scale() rebuilds sizes from this every time scale changes.
+         // Runs after the backend init, since the DPI query goes through the GLFW backend.
+         m_base_style = ImGui::GetStyle();
+         io.ConfigDpiScaleViewports = true;
+         update_scale();
      }
 
     void ImGuiLayer::init_opengl_backend() {
@@ -128,6 +134,34 @@ namespace Honey {
                  ImGui_ImplVulkan_Init(&init_info);
                  vk_backend.set_imgui_renderer_live(true);
              }
+
+    void ImGuiLayer::update_scale() {
+         // HiDPI: on X11/XWayland (Xft.dpi) and Windows the framebuffer is not pre-scaled, so ImGui
+         // scales itself. The helper returns 1.0 on macOS, where the framebuffer scale covers Retina.
+         GLFWwindow* window = static_cast<GLFWwindow*>(Application::get().get_window().get_native_window());
+         float dpi = ImGui_ImplGlfw_GetContentScaleForWindow(window);
+         if (!(dpi > 0.0f))
+             dpi = 1.0f;   // virtual monitors can report 0
+         const float user = Settings::get().editor.ui_scale;
+         if (dpi == m_applied_dpi && user == m_applied_user_scale)
+             return;
+
+         // Sizes from the unscaled snapshot; colors and font size base from the live style, so the
+         // theme and anything ImGui initialised itself survive.
+         ImGuiStyle& style = ImGui::GetStyle();
+         ImGuiStyle scaled = m_base_style;
+         std::copy(std::begin(style.Colors), std::end(style.Colors), std::begin(scaled.Colors));
+         scaled.FontSizeBase = style.FontSizeBase;
+         scaled._NextFrameFontSizeBase = style._NextFrameFontSizeBase;
+         scaled.ScaleAllSizes(dpi * user);
+         scaled.FontScaleDpi = dpi;
+         scaled.FontScaleMain = user;
+         style = scaled;
+
+         m_applied_dpi = dpi;
+         m_applied_user_scale = user;
+         HN_CORE_INFO("UI scale: dpi {:.2f} x user {:.2f}", dpi, user);
+     }
 
     void ImGuiLayer::on_detach() {
          HN_PROFILE_FUNCTION();
@@ -199,6 +233,7 @@ namespace Honey {
              break;
          }
 
+         update_scale();
          ImGui::NewFrame();
          ImGuizmo::BeginFrame();
     }

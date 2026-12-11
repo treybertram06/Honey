@@ -95,6 +95,7 @@ namespace Honey {
 
     struct EditorSettings {
         float gizmo_icon_size = 32.0f;
+        float ui_scale = 1.0f;          // user factor on top of the display's DPI scale
     };
 
     struct EngineSettings {
