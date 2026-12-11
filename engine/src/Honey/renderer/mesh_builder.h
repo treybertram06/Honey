@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <string>
 #include <vector>
 
 namespace Honey {
@@ -37,38 +39,66 @@ namespace Honey {
     };
     static_assert(sizeof(VertexPBR) == (6 * sizeof(uint32_t)), "VertexPBR size must match shader VERTEX_STRIDE=6");
 
-    // Builds mesh geometry: vertex packing, tangents, meshopt optimisation and meshlets.
+    // Input for one submesh: unpacked vertices and a triangle list.
+    struct SubmeshGeometry {
+        std::string              name;
+        glm::mat4                transform{1.0f};
+        std::vector<VertexBuild> vertices;
+        std::vector<uint32_t>    indices;
+        Ref<Material>            material;
+    };
+
+    // A whole mesh in CPU memory, laid out exactly as GlobalMeshletBuffers expects it.
+    struct MeshBuildData {
+        std::string          name;
+        std::vector<Submesh> submeshes; // same order as the input; offsets index the arrays below
+
+        std::vector<VertexPBR>       vertices;
+        std::vector<meshopt_Meshlet> meshlets;
+        std::vector<uint32_t>        meshlet_vertices;
+        std::vector<uint8_t>         meshlet_triangles;
+        std::vector<MeshletBounds>   bounds;
+        std::vector<uint32_t>        flat_indices;
+    };
+
+    // Builds a Mesh from raw geometry: vertex packing, meshopt optimisation, meshlets, GPU upload.
     class MeshBuilder {
     public:
-        static constexpr size_t k_vertex_floats = sizeof(VertexPBR) / sizeof(uint32_t);
-
         static constexpr size_t k_max_meshlet_vertices  = 64;
         static constexpr size_t k_max_meshlet_triangles = 124;
         static constexpr float  k_meshlet_cone_weight   = 0.0f;
 
-        // Meshlet data for one submesh. Offsets in `geometry` are local (0); the caller sets them when it
-        // concatenates submeshes into one mesh's buffers.
+        // Per-vertex tangents (xyz) and bitangent sign (w) from positions, normals and uv0.
+        static void generate_tangents(std::vector<VertexBuild>& vertices, const std::vector<uint32_t>& indices);
+
+        // CPU half of a mesh build. Never touches the renderer, so it is safe on any thread. A submesh that produces
+        // no meshlets is kept with meshlet_count = 0, so submesh indices always match the input.
+        static MeshBuildData build_cpu(std::string name, std::span<const SubmeshGeometry> submeshes);
+
+        // GPU half: creates the mesh's buffers. Null if `data` has no submeshes.
+        static Ref<Mesh> upload(const MeshBuildData& data);
+
+        static Ref<Mesh> build(std::string name, std::span<const SubmeshGeometry> submeshes);
+
+    private:
+        // Meshlet data for one submesh. Every offset and index is local to these arrays.
         struct MeshletBuildResult {
-            MeshletGeometry              geometry;      // counts filled; offsets set by caller
-            std::vector<VertexPBR>       opt_vertices;
-            std::vector<uint32_t>        opt_indices;
+            std::vector<VertexPBR>       vertices;
             std::vector<meshopt_Meshlet> meshlets;
             std::vector<uint32_t>        meshlet_vertices;
             std::vector<uint8_t>         meshlet_triangles;
             std::vector<MeshletBounds>   bounds;
         };
 
-        static VertexPBR pack_vertex(const VertexBuild& b);
-
-        // Per-vertex tangents (xyz) and bitangent sign (w) from positions, normals and uv0.
-        static void generate_tangents(std::vector<VertexBuild>& vertices, const std::vector<uint32_t>& indices);
-
         // Optimises vertex/index order and splits the submesh into meshlets. nullopt for empty input or no meshlets.
         static std::optional<MeshletBuildResult> build_meshlet_geometry(
             const std::vector<VertexPBR>& vertices,
             const std::vector<uint32_t>& indices);
 
-    private:
+        // Appends one submesh's meshlet data to the mesh-level arrays and returns where it landed.
+        static MeshletGeometry append_meshlet_geometry(MeshBuildData& data, const MeshletBuildResult& local);
+
+        static VertexPBR pack_vertex(const VertexBuild& b);
         static glm::vec2 oct_encode(glm::vec3 n);
         static uint32_t pack_normal(glm::vec3 n);
         static uint32_t pack_tangent(glm::vec3 t, float sign);

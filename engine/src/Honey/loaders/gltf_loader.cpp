@@ -9,7 +9,6 @@
 #include "Honey/renderer/renderer.h"
 #include "Honey/renderer/texture.h"
 #include "Honey/renderer/renderer_api.h"
-#include "platform/vulkan/vk_renderer_api.h"
 
 #include <glm/glm.hpp>
 
@@ -25,7 +24,6 @@
 #include <vector>
 
 #define GLM_ENABLE_EXPERIMENTAL
-#include "meshoptimizer.h"
 #include "glm/ext/matrix_transform.hpp"
 #include "glm/gtc/type_ptr.hpp"
 #include "glm/gtx/quaternion.hpp"
@@ -34,15 +32,6 @@
 namespace Honey {
 
     namespace {
-        struct ImportedPrimitiveData {
-            std::string name;
-
-            std::vector<VertexPBR> vertices;
-            std::vector<uint32_t> indices;
-
-            Ref<Material> material;
-        };
-
         static bool has_ext(const std::filesystem::path& p, const char* ext) {
             auto e = p.extension().string();
             for (auto& c : e) c = (char)std::tolower(c);
@@ -683,27 +672,9 @@ namespace Honey {
             PendingTexturePayload emissive_texture{};
         };
 
-        struct PendingSubmeshPayload {
-            PendingMaterialPayload material{};
-            std::string name;
-            glm::mat4 transform{1.0f};
-            std::vector<VertexPBR> vertices;
-            std::vector<uint32_t> indices;
-            MeshletGeometry meshlets;
-        };
-
-        struct PendingMeshletBuffersPayload {
-            std::vector<float> vertices;
-            std::vector<meshopt_Meshlet> meshlets;
-            std::vector<uint32_t> meshlet_vertices;
-            std::vector<uint8_t> meshlet_triangles;
-            std::vector<MeshletBounds> bounds;
-        };
-
         struct PendingMeshPayload {
-            std::string name;
-            std::vector<PendingSubmeshPayload> submeshes;
-            std::optional<PendingMeshletBuffersPayload> meshlet_buffers;
+            MeshBuildData geometry;
+            std::vector<PendingMaterialPayload> materials; // one per geometry.submeshes entry
         };
 
         struct PendingSceneMeshJob {
@@ -855,31 +826,20 @@ namespace Honey {
             return mat;
         }
 
-        struct ImportedPrimitivePayload {
-            std::string name;
-            std::vector<VertexPBR> vertices;
-            std::vector<uint32_t> indices;
-            PendingMaterialPayload material;
-        };
-
         static glm::vec3 extract_translation(const glm::mat4& m) {
             // Column-major: translation is column 3 xyz (m[3].xyz)
             return glm::vec3(m[3][0], m[3][1], m[3][2]);
         }
 
-        static std::optional<ImportedPrimitiveData> extract_primitive_data(
+        // Reads one glTF primitive's geometry. The material is left null: the load paths resolve it differently.
+        static std::optional<SubmeshGeometry> extract_primitive_geometry(
             const tinygltf::Model& model,
             const tinygltf::Mesh& gm,
             const tinygltf::Primitive& prim,
             size_t primIndex,
-            const std::filesystem::path& gltfDir,
-            const GltfLoadOptions& options,
-            std::unordered_map<int, Ref<Texture2D>>& textureCacheByImageIndex,
-            bool async = true,
-            std::mutex* p_tex_mutex = nullptr) {
+            const glm::mat4& transform,
+            const GltfLoadOptions& options) {
             HN_PROFILE_FUNCTION();
-
-            ImportedPrimitiveData out{};
 
             if (prim.mode != TINYGLTF_MODE_TRIANGLES) {
                 HN_CORE_WARN("glTF: skipping primitive (mode != TRIANGLES)");
@@ -894,8 +854,10 @@ namespace Honey {
             }
 
             const tinygltf::Accessor* posAcc = find_accessor(model, posIt->second);
-            if (!posAcc || posAcc->count == 0)
+            if (!posAcc || posAcc->count == 0) {
+                HN_CORE_WARN("glTF: invalid POSITION accessor, skipping");
                 return std::nullopt;
+            }
 
             size_t vcount = (size_t)posAcc->count;
 
@@ -909,6 +871,15 @@ namespace Honey {
             const tinygltf::Accessor* tanAcc = nullptr;
             if (auto it = prim.attributes.find("TANGENT"); it != prim.attributes.end())
                 tanAcc = find_accessor(model, it->second);
+
+            if (!nrmAcc && !options.allow_missing_attributes) {
+                HN_CORE_WARN("glTF: primitive missing NORMAL and allow_missing_attributes=false, skipping");
+                return std::nullopt;
+            }
+            if (!uvAcc && !options.allow_missing_attributes) {
+                HN_CORE_WARN("glTF: primitive missing TEXCOORD_0 and allow_missing_attributes=false, skipping");
+                return std::nullopt;
+            }
 
             std::vector<VertexBuild> build_vertices(vcount);
 
@@ -962,146 +933,16 @@ namespace Honey {
             if (!tanAcc)
                 MeshBuilder::generate_tangents(build_vertices, indices);
 
-            std::vector<VertexPBR> vertices(vcount);
-            for (size_t i = 0; i < vcount; ++i)
-                vertices[i] = MeshBuilder::pack_vertex(build_vertices[i]);
-
-            // MATERIAL
-            out.material = build_material_from_gltf(
-                model,
-                prim.material,
-                gltfDir,
-                options,
-                textureCacheByImageIndex,
-                async,
-                p_tex_mutex
-            );
-
-            out.vertices = std::move(vertices);
-            out.indices  = std::move(indices);
-
-            out.name = gm.name.empty()
-                ? ("Mesh_" + std::to_string(primIndex))
-                : gm.name;
-
+            SubmeshGeometry out{};
+            out.name      = gm.name.empty() ? ("Mesh_" + std::to_string(primIndex)) : gm.name;
+            out.transform = transform;
+            out.vertices  = std::move(build_vertices);
+            out.indices   = std::move(indices);
             return out;
         }
 
-        static std::optional<ImportedPrimitivePayload> extract_primitive_payload(
-            const tinygltf::Model& model,
-            const tinygltf::Mesh& gm,
-            const tinygltf::Primitive& prim,
-            size_t primIndex,
-            const std::filesystem::path& gltfDir,
-            const GltfLoadOptions& options,
-            std::unordered_map<int, std::shared_ptr<DecodedImageRGBA8>>& texturePayloadCacheByImageIndex,
-            std::mutex* p_tex_mutex = nullptr) {
-            HN_PROFILE_FUNCTION();
-
-            ImportedPrimitivePayload out{};
-
-            if (prim.mode != TINYGLTF_MODE_TRIANGLES) {
-                HN_CORE_WARN("glTF: skipping primitive (mode != TRIANGLES)");
-                return std::nullopt;
-            }
-
-            auto posIt = prim.attributes.find("POSITION");
-            if (posIt == prim.attributes.end()) {
-                HN_CORE_WARN("glTF: primitive has no POSITION, skipping");
-                return std::nullopt;
-            }
-
-            const tinygltf::Accessor* posAcc = find_accessor(model, posIt->second);
-            if (!posAcc || posAcc->count == 0)
-                return std::nullopt;
-
-            const tinygltf::Accessor* nrmAcc = nullptr;
-            if (auto it = prim.attributes.find("NORMAL"); it != prim.attributes.end())
-                nrmAcc = find_accessor(model, it->second);
-
-            const tinygltf::Accessor* uvAcc = nullptr;
-            if (auto it = prim.attributes.find("TEXCOORD_0"); it != prim.attributes.end())
-                uvAcc = find_accessor(model, it->second);
-            const tinygltf::Accessor* tanAcc = nullptr;
-            if (auto it = prim.attributes.find("TANGENT"); it != prim.attributes.end())
-                tanAcc = find_accessor(model, it->second);
-
-            size_t vcount2 = (size_t)posAcc->count;
-            std::vector<VertexBuild> build_vertices2(vcount2);
-            for (size_t i = 0; i < vcount2; ++i) {
-                if (!read_vec3_float(model, *posAcc, i, build_vertices2[i].position))
-                    return std::nullopt;
-                if (nrmAcc)
-                    read_vec3_float(model, *nrmAcc, i, build_vertices2[i].normal);
-                if (uvAcc)
-                    read_vec2_float(model, *uvAcc, i, build_vertices2[i].uv0);
-                if (tanAcc) {
-                    glm::vec4 tan4;
-                    read_vec4_float(model, *tanAcc, i, tan4);
-                    build_vertices2[i].tangent = tan4;
-                }
-            }
-
-            if (prim.indices < 0) {
-                HN_CORE_WARN("glTF: primitive has no indices, skipping");
-                return std::nullopt;
-            }
-
-            const tinygltf::Accessor* idxAcc = find_accessor(model, prim.indices);
-            if (!idxAcc || idxAcc->count == 0)
-                return std::nullopt;
-
-            size_t idxStride = 0;
-            const uint8_t* idxBase = accessor_data_ptr(model, *idxAcc, idxStride);
-            if (!idxBase)
-                return std::nullopt;
-
-            std::vector<uint32_t> indices(idxAcc->count);
-            for (size_t i = 0; i < indices.size(); ++i) {
-                if (idxAcc->componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) {
-                    indices[i] = *(idxBase + i * idxStride);
-                } else if (idxAcc->componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
-                    indices[i] = *reinterpret_cast<const uint16_t*>(idxBase + i * idxStride);
-                } else if (idxAcc->componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT) {
-                    indices[i] = *reinterpret_cast<const uint32_t*>(idxBase + i * idxStride);
-                } else {
-                    HN_CORE_WARN("glTF: unsupported index type");
-                    return std::nullopt;
-                }
-            }
-
-            if (!tanAcc)
-                MeshBuilder::generate_tangents(build_vertices2, indices);
-
-            std::vector<VertexPBR> vertices(vcount2);
-            for (size_t i = 0; i < vcount2; ++i)
-                vertices[i] = MeshBuilder::pack_vertex(build_vertices2[i]);
-
-            out.material = build_material_payload_from_gltf(
-                model,
-                prim.material,
-                gltfDir,
-                options,
-                texturePayloadCacheByImageIndex,
-                p_tex_mutex
-            );
-            out.vertices = std::move(vertices);
-            out.indices = std::move(indices);
-            out.name = gm.name.empty()
-                ? ("Mesh_" + std::to_string(primIndex))
-                : gm.name;
-
-            return out;
-        }
-
-        // Shared PrimResult type used by both single-node and multi-node (load_gltf_mesh) paths.
-        struct PrimResult {
-            Submesh submesh;
-            std::optional<MeshBuilder::MeshletBuildResult> meshlet_build;
-        };
-
-        // Pass 1: collect PrimResults for a single glTF mesh node (no SSBO creation).
-        static void collect_prims_for_gltf_mesh(
+        // Appends every usable primitive of one glTF mesh, with its material and textures resolved.
+        static void collect_mesh_geometry(
             const tinygltf::Model& model,
             int gltfMeshIndex,
             const glm::mat4& worldTransform,
@@ -1109,7 +950,7 @@ namespace Honey {
             const GltfLoadOptions& options,
             std::unordered_map<int, Ref<Texture2D>>& textureCacheByImageIndex,
             bool async,
-            std::vector<PrimResult>& out_prims,
+            std::vector<SubmeshGeometry>& out_submeshes,
             std::mutex* p_tex_mutex = nullptr
         ) {
             HN_PROFILE_FUNCTION();
@@ -1117,166 +958,16 @@ namespace Honey {
                 return;
 
             const tinygltf::Mesh& gm = model.meshes[(size_t)gltfMeshIndex];
-
-            // --- First pass: build per-primitive geometry ---
             for (size_t primIndex = 0; primIndex < gm.primitives.size(); ++primIndex) {
                 const tinygltf::Primitive& prim = gm.primitives[primIndex];
-
-                if (prim.mode != TINYGLTF_MODE_TRIANGLES) {
-                    HN_CORE_WARN("glTF: skipping primitive (mode != TRIANGLES)");
-                    continue;
-                }
-
-                auto posIt = prim.attributes.find("POSITION");
-                if (posIt == prim.attributes.end()) {
-                    HN_CORE_WARN("glTF: primitive has no POSITION, skipping");
-                    continue;
-                }
-
-                const tinygltf::Accessor* posAcc = find_accessor(model, posIt->second);
-                if (!posAcc || posAcc->count == 0) {
-                    HN_CORE_WARN("glTF: invalid POSITION accessor, skipping");
-                    continue;
-                }
-
-                const tinygltf::Accessor* nrmAcc = nullptr;
-                if (auto it = prim.attributes.find("NORMAL"); it != prim.attributes.end())
-                    nrmAcc = find_accessor(model, it->second);
-
-                const tinygltf::Accessor* uvAcc = nullptr;
-                if (auto it = prim.attributes.find("TEXCOORD_0"); it != prim.attributes.end())
-                    uvAcc = find_accessor(model, it->second);
-
-                if (!nrmAcc && !options.allow_missing_attributes) {
-                    HN_CORE_WARN("glTF: primitive missing NORMAL and allow_missing_attributes=false, skipping");
-                    continue;
-                }
-                if (!uvAcc && !options.allow_missing_attributes) {
-                    HN_CORE_WARN("glTF: primitive missing TEXCOORD_0 and allow_missing_attributes=false, skipping");
-                    continue;
-                }
-
-                auto primDataOpt = extract_primitive_data(
-                    model, gm, prim, primIndex, gltfDir, options, textureCacheByImageIndex, async, p_tex_mutex);
-
-                if (!primDataOpt)
+                auto geometry = extract_primitive_geometry(model, gm, prim, primIndex, worldTransform, options);
+                if (!geometry)
                     continue;
 
-                const auto& primData = *primDataOpt;
-
-                PrimResult pr{};
-                pr.submesh.material  = primData.material;
-                pr.submesh.name      = primData.name;
-                pr.submesh.transform = worldTransform;
-
-                if (auto result = MeshBuilder::build_meshlet_geometry(primData.vertices, primData.indices)) {
-                    pr.submesh.meshlets = result->geometry; // offsets will be filled in second pass
-                    pr.meshlet_build    = std::move(*result);
-                }
-
-                out_prims.push_back(std::move(pr));
+                geometry->material = build_material_from_gltf(
+                    model, prim.material, gltfDir, options, textureCacheByImageIndex, async, p_tex_mutex);
+                out_submeshes.push_back(std::move(*geometry));
             }
-        }
-
-        // Pass 2: concatenate all collected PrimResults into Mesh-level global SSBOs.
-        // Sets out->meshlet_buffers and adds all submeshes to out.
-        static void finalize_meshlet_buffers(
-            Ref<Mesh>& out,
-            std::vector<PrimResult>& all_prims
-        ) {
-            HN_PROFILE_FUNCTION();
-            bool has_any_meshlets = false;
-            for (const auto& pr : all_prims)
-                if (pr.meshlet_build) { has_any_meshlets = true; break; }
-
-            if (has_any_meshlets) {
-                std::vector<float>           global_vertices;
-                std::vector<meshopt_Meshlet> global_meshlets;
-                std::vector<uint32_t>        global_meshlet_vertices;
-                std::vector<uint8_t>         global_meshlet_triangles;
-                std::vector<MeshletBounds>   global_bounds;
-                std::vector<uint32_t>        global_flat_indices;
-
-                uint32_t vertex_cursor            = 0;
-                uint32_t meshlets_cursor          = 0;
-                uint32_t meshlet_vertices_cursor  = 0;
-                uint32_t meshlet_triangles_cursor = 0;
-
-                for (auto& pr : all_prims) {
-                    if (!pr.meshlet_build) continue;
-                    auto& mb = *pr.meshlet_build;
-
-                    const uint32_t v_off  = vertex_cursor;
-                    const uint32_t m_off  = meshlets_cursor;
-                    const uint32_t mv_off = meshlet_vertices_cursor;
-                    const uint32_t mt_off = meshlet_triangles_cursor;
-                    const uint32_t flat_first = (uint32_t)global_flat_indices.size() / 3;
-
-                    const float* v_floats = reinterpret_cast<const float*>(mb.opt_vertices.data());
-                    global_vertices.insert(global_vertices.end(),
-                        v_floats, v_floats + mb.opt_vertices.size() * MeshBuilder::k_vertex_floats);
-                    vertex_cursor += (uint32_t)mb.opt_vertices.size();
-
-                    for (const auto& raw_m : mb.meshlets) {
-                        // raw_m.vertex_offset and raw_m.triangle_offset are LOCAL to mb arrays
-                        for (uint32_t t = 0; t < raw_m.triangle_count; t++) {
-                            for (uint32_t v = 0; v < 3; v++) {
-                                uint8_t  local_idx  = mb.meshlet_triangles[raw_m.triangle_offset + t * 3 + v];
-                                uint32_t global_idx = mb.meshlet_vertices[raw_m.vertex_offset + local_idx] + v_off;
-                                global_flat_indices.push_back(global_idx);
-                            }
-                        }
-
-                        // then do the adjusted push for the rasterizer path
-                        meshopt_Meshlet adjusted = raw_m;
-                        adjusted.vertex_offset   += mv_off;
-                        adjusted.triangle_offset += mt_off;
-                        global_meshlets.push_back(adjusted);
-                    }
-                    meshlets_cursor += (uint32_t)mb.meshlets.size();
-
-                    for (uint32_t vi : mb.meshlet_vertices)
-                        global_meshlet_vertices.push_back(vi + v_off);
-                    meshlet_vertices_cursor += (uint32_t)mb.meshlet_vertices.size();
-
-                    global_meshlet_triangles.insert(global_meshlet_triangles.end(),
-                        mb.meshlet_triangles.begin(), mb.meshlet_triangles.end());
-                    meshlet_triangles_cursor += (uint32_t)mb.meshlet_triangles.size();
-
-                    global_bounds.insert(global_bounds.end(),
-                        mb.bounds.begin(), mb.bounds.end());
-
-                    pr.submesh.meshlets.vertex_offset            = v_off;
-                    pr.submesh.meshlets.meshlets_offset          = m_off;
-                    pr.submesh.meshlets.meshlet_vertices_offset  = mv_off;
-                    pr.submesh.meshlets.meshlet_triangles_offset = mt_off;
-                    pr.submesh.meshlets.bounds_offset            = m_off;
-                    pr.submesh.meshlets.flat_index_first         = flat_first;
-                    pr.submesh.meshlets.flat_index_tri_count     = (uint32_t)global_flat_indices.size() / 3 - flat_first;
-                }
-
-                GlobalMeshletBuffers global_bufs{};
-                global_bufs.vertex_buffer = StorageBuffer::create_from_vector(
-                    global_vertices, StorageBufferUsage::Immutable | StorageBufferUsage::RTGeometry);
-                global_bufs.meshlets_buffer = StorageBuffer::create_from_vector(
-                    global_meshlets, StorageBufferUsage::Immutable);
-                global_bufs.meshlet_vertices_buffer = StorageBuffer::create_from_vector(
-                    global_meshlet_vertices, StorageBufferUsage::Immutable);
-                global_bufs.meshlet_triangles_buffer = StorageBuffer::create_from_vector(
-                    global_meshlet_triangles, StorageBufferUsage::Immutable);
-                global_bufs.meshlet_bounds_buffer = StorageBuffer::create_from_vector(
-                    global_bounds, StorageBufferUsage::Immutable);
-                global_bufs.flat_index_buffer = StorageBuffer::create_from_vector(
-                    global_flat_indices, StorageBufferUsage::Immutable | StorageBufferUsage::RTGeometry);
-                global_bufs.flat_index_count = (uint32_t)global_flat_indices.size();
-
-                out->meshlet_buffers = std::move(global_bufs);
-                if (Renderer::get_api() == RendererAPI::API::vulkan)
-                    VulkanRendererAPI::allocate_meshlet_heap_blocks(*out->meshlet_buffers);
-            }
-
-            for (auto& pr : all_prims)
-                out->add_submesh(std::move(pr.submesh));
         }
 
         static std::optional<PendingMeshPayload> build_pending_mesh_payload_for_gltf_mesh(
@@ -1295,105 +986,23 @@ namespace Honey {
 
             const tinygltf::Mesh& gm = model.meshes[(size_t)gltfMeshIndex];
 
-            struct PendingBuildResult {
-                PendingSubmeshPayload submesh;
-                std::optional<MeshBuilder::MeshletBuildResult> meshlet_build;
-            };
-
             PendingMeshPayload out{};
-            out.name = meshName.empty() ? gm.name : meshName;
-
-            std::vector<PendingBuildResult> builds;
+            std::vector<SubmeshGeometry> submeshes;
             for (size_t primIndex = 0; primIndex < gm.primitives.size(); ++primIndex) {
                 const tinygltf::Primitive& prim = gm.primitives[primIndex];
-                auto primDataOpt = extract_primitive_payload(
-                    model, gm, prim, primIndex, gltfDir, options, texturePayloadCacheByImageIndex, p_tex_mutex);
-                if (!primDataOpt)
+                auto geometry = extract_primitive_geometry(model, gm, prim, primIndex, worldTransform, options);
+                if (!geometry)
                     continue;
 
-                const auto& primData = *primDataOpt;
-                PendingBuildResult build{};
-                build.submesh.material = primData.material;
-                build.submesh.name = primData.name;
-                build.submesh.transform = worldTransform;
-
-                if (auto result = MeshBuilder::build_meshlet_geometry(primData.vertices, primData.indices)) {
-                    build.submesh.vertices = std::move(result->opt_vertices);
-                    build.submesh.indices = std::move(result->opt_indices);
-                    build.submesh.meshlets = result->geometry;
-                    build.meshlet_build = std::move(*result);
-                } else {
-                    build.submesh.vertices = primData.vertices;
-                    build.submesh.indices = primData.indices;
-                }
-
-                builds.push_back(std::move(build));
+                submeshes.push_back(std::move(*geometry));
+                out.materials.push_back(build_material_payload_from_gltf(
+                    model, prim.material, gltfDir, options, texturePayloadCacheByImageIndex, p_tex_mutex));
             }
 
-            if (builds.empty())
+            if (submeshes.empty())
                 return std::nullopt;
 
-            bool has_any_meshlets = false;
-            for (const auto& build : builds) {
-                if (build.meshlet_build) {
-                    has_any_meshlets = true;
-                    break;
-                }
-            }
-
-            if (has_any_meshlets) {
-                PendingMeshletBuffersPayload global{};
-                uint32_t vertex_cursor = 0;
-                uint32_t meshlets_cursor = 0;
-                uint32_t meshlet_vertices_cursor = 0;
-                uint32_t meshlet_triangles_cursor = 0;
-
-                for (auto& build : builds) {
-                    if (!build.meshlet_build)
-                        continue;
-
-                    auto& mb = *build.meshlet_build;
-                    const uint32_t v_off = vertex_cursor;
-                    const uint32_t m_off = meshlets_cursor;
-                    const uint32_t mv_off = meshlet_vertices_cursor;
-                    const uint32_t mt_off = meshlet_triangles_cursor;
-
-                    const float* v_floats = reinterpret_cast<const float*>(build.submesh.vertices.data());
-                    global.vertices.insert(global.vertices.end(),
-                        v_floats, v_floats + build.submesh.vertices.size() * MeshBuilder::k_vertex_floats);
-                    vertex_cursor += (uint32_t)build.submesh.vertices.size();
-
-                    for (auto m : mb.meshlets) {
-                        m.vertex_offset += mv_off;
-                        m.triangle_offset += mt_off;
-                        global.meshlets.push_back(m);
-                    }
-                    meshlets_cursor += (uint32_t)mb.meshlets.size();
-
-                    for (uint32_t vi : mb.meshlet_vertices)
-                        global.meshlet_vertices.push_back(vi + v_off);
-                    meshlet_vertices_cursor += (uint32_t)mb.meshlet_vertices.size();
-
-                    global.meshlet_triangles.insert(global.meshlet_triangles.end(),
-                        mb.meshlet_triangles.begin(), mb.meshlet_triangles.end());
-                    meshlet_triangles_cursor += (uint32_t)mb.meshlet_triangles.size();
-
-                    global.bounds.insert(global.bounds.end(), mb.bounds.begin(), mb.bounds.end());
-
-                    build.submesh.meshlets.vertex_offset = v_off;
-                    build.submesh.meshlets.meshlets_offset = m_off;
-                    build.submesh.meshlets.meshlet_vertices_offset = mv_off;
-                    build.submesh.meshlets.meshlet_triangles_offset = mt_off;
-                    build.submesh.meshlets.bounds_offset = m_off;
-                }
-
-                out.meshlet_buffers = std::move(global);
-            }
-
-            out.submeshes.reserve(builds.size());
-            for (auto& build : builds)
-                out.submeshes.push_back(std::move(build.submesh));
-
+            out.geometry = MeshBuilder::build_cpu(meshName.empty() ? gm.name : std::move(meshName), submeshes);
             return out;
         }
 
@@ -1467,70 +1076,16 @@ namespace Honey {
             std::unordered_map<int, Ref<Texture2D>>& textureCacheByImageIndex) {
             HN_PROFILE_FUNCTION();
 
-            Ref<Mesh> out = Mesh::create(payload.name);
-            for (const auto& submeshPayload : payload.submeshes) {
-                Submesh submesh{};
-                submesh.material = finalize_material_payload(submeshPayload.material, textureCacheByImageIndex);
-                submesh.name = submeshPayload.name;
-                submesh.transform = submeshPayload.transform;
-                submesh.meshlets = submeshPayload.meshlets;
+            Ref<Mesh> out = MeshBuilder::upload(payload.geometry);
+            if (!out)
+                return nullptr;
 
-                out->add_submesh(std::move(submesh));
-            }
+            auto& submeshes = out->get_submeshes();
+            HN_CORE_ASSERT(submeshes.size() == payload.materials.size(), "glTF: submesh / material count mismatch");
+            for (size_t i = 0; i < submeshes.size(); ++i)
+                submeshes[i].material = finalize_material_payload(payload.materials[i], textureCacheByImageIndex);
 
-            if (payload.meshlet_buffers &&
-                !payload.meshlet_buffers->vertices.empty() &&
-                !payload.meshlet_buffers->meshlets.empty() &&
-                !payload.meshlet_buffers->meshlet_vertices.empty() &&
-                !payload.meshlet_buffers->meshlet_triangles.empty() &&
-                !payload.meshlet_buffers->bounds.empty()) {
-                const auto& mb = *payload.meshlet_buffers;
-
-                // Prefix sum of triangle counts per meshlet — used to assign per-submesh flat index ranges.
-                std::vector<uint32_t> tri_prefix(mb.meshlets.size() + 1, 0);
-                for (size_t i = 0; i < mb.meshlets.size(); i++)
-                    tri_prefix[i + 1] = tri_prefix[i] + mb.meshlets[i].triangle_count;
-
-                for (auto& sm : out->get_submeshes()) {
-                    auto& mg = sm.meshlets;
-                    mg.flat_index_first     = tri_prefix[mg.meshlets_offset];
-                    mg.flat_index_tri_count = tri_prefix[mg.meshlets_offset + mg.meshlet_count] - tri_prefix[mg.meshlets_offset];
-                }
-
-                std::vector<uint32_t> flat_indices;
-                flat_indices.reserve(mb.meshlets.size() * 64 * 3);
-                for (const auto& m : mb.meshlets) {
-                    for (uint32_t t = 0; t < m.triangle_count; t++) {
-                        for (uint32_t v = 0; v < 3; v++) {
-                            uint8_t  local_idx  = mb.meshlet_triangles[m.triangle_offset + t * 3 + v];
-                            uint32_t global_idx = mb.meshlet_vertices[m.vertex_offset + local_idx];
-                            flat_indices.push_back(global_idx);
-                        }
-                    }
-                }
-
-                GlobalMeshletBuffers global_bufs{};
-                global_bufs.vertex_buffer = StorageBuffer::create_from_vector(
-                    mb.vertices, StorageBufferUsage::Immutable | StorageBufferUsage::RTGeometry);
-                global_bufs.meshlets_buffer = StorageBuffer::create_from_vector(
-                    mb.meshlets, StorageBufferUsage::Immutable);
-                global_bufs.meshlet_vertices_buffer = StorageBuffer::create_from_vector(
-                    mb.meshlet_vertices, StorageBufferUsage::Immutable);
-                global_bufs.meshlet_triangles_buffer = StorageBuffer::create_from_vector(
-                    mb.meshlet_triangles, StorageBufferUsage::Immutable);
-                global_bufs.meshlet_bounds_buffer = StorageBuffer::create_from_vector(
-                    mb.bounds, StorageBufferUsage::Immutable);
-                global_bufs.flat_index_buffer = StorageBuffer::create_from_vector(
-                    flat_indices, StorageBufferUsage::Immutable | StorageBufferUsage::RTGeometry);
-                global_bufs.flat_index_count = (uint32_t)flat_indices.size();
-                out->meshlet_buffers = std::move(global_bufs);
-                if (Renderer::get_api() == RendererAPI::API::vulkan)
-                    VulkanRendererAPI::allocate_meshlet_heap_blocks(*out->meshlet_buffers);
-            } else if (payload.meshlet_buffers) {
-                HN_CORE_WARN("Skipping empty meshlet buffer payload for mesh '{}'", payload.name);
-            }
-
-            return out->empty() ? nullptr : out;
+            return out;
         }
 
         static uint32_t append_pending_scene_node(
@@ -1665,12 +1220,11 @@ namespace Honey {
             return out;
         }
 
-        // For build_gltf_node: single-node path — collect and finalize in one shot.
-        static void append_mesh_primitives_as_submeshes(
-            Ref<Mesh>& out,
+        // Single-node path: build one glTF mesh in one shot. Null if it has no usable primitives.
+        static Ref<Mesh> build_mesh_for_gltf_mesh(
             const tinygltf::Model& model,
             int gltfMeshIndex,
-            const glm::mat4& worldTransform,
+            const std::string& name,
             const std::filesystem::path& gltfDir,
             const GltfLoadOptions& options,
             std::unordered_map<int, Ref<Texture2D>>& textureCacheByImageIndex,
@@ -1678,15 +1232,14 @@ namespace Honey {
             std::mutex* p_tex_mutex = nullptr
         ) {
             HN_PROFILE_FUNCTION();
-            std::vector<PrimResult> prims;
-            collect_prims_for_gltf_mesh(model, gltfMeshIndex, worldTransform,
-                gltfDir, options, textureCacheByImageIndex, async, prims, p_tex_mutex);
-            finalize_meshlet_buffers(out, prims);
+            std::vector<SubmeshGeometry> submeshes;
+            collect_mesh_geometry(model, gltfMeshIndex, glm::mat4(1.0f),
+                gltfDir, options, textureCacheByImageIndex, async, submeshes, p_tex_mutex);
+            return MeshBuilder::build(name, submeshes);
         }
 
-        // For load_gltf_mesh: traverse the full node tree and collect ALL prims without
-        // building SSBOs yet — the caller will call finalize_meshlet_buffers once over all nodes.
-        static void traverse_and_collect_prims(
+        // For load_gltf_mesh: collects the geometry of the whole node tree, so the caller builds it as one mesh.
+        static void traverse_and_collect_geometry(
             const tinygltf::Model& model,
             int nodeIndex,
             const glm::mat4& parentWorld,
@@ -1694,7 +1247,7 @@ namespace Honey {
             const GltfLoadOptions& options,
             std::unordered_map<int, Ref<Texture2D>>& textureCacheByImageIndex,
             bool async,
-            std::vector<PrimResult>& out_prims
+            std::vector<SubmeshGeometry>& out_submeshes
         ) {
             HN_PROFILE_FUNCTION();
             if (nodeIndex < 0 || nodeIndex >= (int)model.nodes.size())
@@ -1704,12 +1257,12 @@ namespace Honey {
             const glm::mat4 world = parentWorld * node_local_transform(node);
 
             if (node.mesh >= 0)
-                collect_prims_for_gltf_mesh(model, node.mesh, world,
-                    gltfDir, options, textureCacheByImageIndex, async, out_prims);
+                collect_mesh_geometry(model, node.mesh, world,
+                    gltfDir, options, textureCacheByImageIndex, async, out_submeshes);
 
             for (int child : node.children) {
-                traverse_and_collect_prims(model, child, world,
-                    gltfDir, options, textureCacheByImageIndex, async, out_prims);
+                traverse_and_collect_geometry(model, child, world,
+                    gltfDir, options, textureCacheByImageIndex, async, out_submeshes);
             }
         }
 
@@ -1731,12 +1284,8 @@ namespace Honey {
             out.local_transform = node_local_transform(n);
 
             if (n.mesh >= 0) {
-                out.mesh = Mesh::create(out.name);
-                append_mesh_primitives_as_submeshes(
-                    out.mesh, model, n.mesh, glm::mat4(1.0f),
-                    gltf_dir, options, tex_cache, async, p_tex_mutex);
-                if (out.mesh->empty())
-                    out.mesh = nullptr;
+                out.mesh = build_mesh_for_gltf_mesh(
+                    model, n.mesh, out.name, gltf_dir, options, tex_cache, async, p_tex_mutex);
             }
 
             if (!n.children.empty()) {
@@ -1751,13 +1300,12 @@ namespace Honey {
             return out;
         }
 
+        // Null if the model has no usable primitives.
         static Ref<Mesh> build_gltf_mesh_from_model(const tinygltf::Model& model,
                                                     const std::filesystem::path& path,
                                                     const GltfLoadOptions& options,
                                                     bool async) {
             HN_PROFILE_FUNCTION();
-
-            Ref<Mesh> out = Mesh::create(path.filename().string());
 
             const std::filesystem::path gltfDir = path.parent_path();
             std::unordered_map<int, Ref<Texture2D>> textureCacheByImageIndex;
@@ -1767,25 +1315,24 @@ namespace Honey {
                 sceneIndex = model.scenes.empty() ? -1 : 0;
             }
 
-            std::vector<PrimResult> all_prims;
+            std::vector<SubmeshGeometry> submeshes;
             if (sceneIndex >= 0) {
                 const tinygltf::Scene& scene = model.scenes[(size_t)sceneIndex];
                 const glm::mat4 I(1.0f);
                 for (int rootNode : scene.nodes) {
-                    traverse_and_collect_prims(model, rootNode, I,
-                        gltfDir, options, textureCacheByImageIndex, async, all_prims);
+                    traverse_and_collect_geometry(model, rootNode, I,
+                        gltfDir, options, textureCacheByImageIndex, async, submeshes);
                 }
             } else {
                 HN_CORE_WARN("glTF: model has no scenes; emitting meshes with identity transforms.");
                 const glm::mat4 I(1.0f);
                 for (int mi = 0; mi < (int)model.meshes.size(); ++mi) {
-                    collect_prims_for_gltf_mesh(model, mi, I,
-                        gltfDir, options, textureCacheByImageIndex, async, all_prims);
+                    collect_mesh_geometry(model, mi, I,
+                        gltfDir, options, textureCacheByImageIndex, async, submeshes);
                 }
             }
-            finalize_meshlet_buffers(out, all_prims);
 
-            return out;
+            return MeshBuilder::build(path.filename().string(), submeshes);
         }
 
         static GltfSceneTree build_gltf_scene_tree_from_model(const tinygltf::Model& model,
@@ -1817,9 +1364,8 @@ namespace Honey {
                     GltfNode node;
                     node.name = model.meshes[mi].name.empty() ? ("Mesh_" + std::to_string(mi)) : model.meshes[mi].name;
                     node.local_transform = glm::mat4(1.0f);
-                    node.mesh = Mesh::create(node.name);
-                    append_mesh_primitives_as_submeshes(node.mesh, model, mi, glm::mat4(1.0f), path.parent_path(), options, tex_cache);
-                    if (!node.mesh->empty())
+                    node.mesh = build_mesh_for_gltf_mesh(model, mi, node.name, path.parent_path(), options, tex_cache);
+                    if (node.mesh)
                         out.roots.push_back(std::move(node));
                 }
             }
@@ -1839,12 +1385,12 @@ namespace Honey {
         }
         Ref<Mesh> out = build_gltf_mesh_from_model(model, path, options, async);
 
-        if (out->empty()) {
+        if (!out) {
             HN_CORE_WARN("load_gltf_mesh: loaded 0 primitives from {}", path.string());
-        } else {
-            HN_CORE_INFO("load_gltf_mesh: loaded {} submeshes from {}", out->submesh_count(), path.string());
+            return nullptr;
         }
 
+        HN_CORE_INFO("load_gltf_mesh: loaded {} submeshes from {}", out->submesh_count(), path.string());
         return out;
     }
 

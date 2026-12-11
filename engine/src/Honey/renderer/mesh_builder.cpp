@@ -1,6 +1,9 @@
 #include "hnpch.h"
 #include "mesh_builder.h"
 
+#include "Honey/renderer/renderer.h"
+#include "platform/vulkan/vk_renderer_api.h"
+
 #include <cstring>
 
 namespace Honey {
@@ -241,19 +244,114 @@ namespace Honey {
         }
 
         MeshletBuildResult result{};
-        result.opt_vertices       = std::move(opt_vertices);
-        result.opt_indices        = std::move(opt_indices);
-        result.meshlets           = std::move(meshlets);
-        result.meshlet_vertices   = std::move(meshlet_vertices);
-        result.meshlet_triangles  = std::move(meshlet_triangles);
-        result.bounds             = std::move(bounds);
-
-        result.geometry.meshlet_count            = static_cast<uint32_t>(meshlet_count);
-        result.geometry.max_vertices_per_meshlet = static_cast<uint32_t>(k_max_meshlet_vertices);
-        result.geometry.max_triangles_per_meshlet= static_cast<uint32_t>(k_max_meshlet_triangles);
-        // offsets (meshlets_offset etc.) are set by the caller after concatenation
-
+        result.vertices          = std::move(opt_vertices);
+        result.meshlets          = std::move(meshlets);
+        result.meshlet_vertices  = std::move(meshlet_vertices);
+        result.meshlet_triangles = std::move(meshlet_triangles);
+        result.bounds            = std::move(bounds);
         return result;
+    }
+
+    MeshletGeometry MeshBuilder::append_meshlet_geometry(MeshBuildData& data, const MeshletBuildResult& local) {
+        MeshletGeometry geometry{};
+        geometry.vertex_offset            = static_cast<uint32_t>(data.vertices.size());
+        geometry.meshlets_offset          = static_cast<uint32_t>(data.meshlets.size());
+        geometry.meshlet_vertices_offset  = static_cast<uint32_t>(data.meshlet_vertices.size());
+        geometry.meshlet_triangles_offset = static_cast<uint32_t>(data.meshlet_triangles.size());
+        geometry.bounds_offset            = static_cast<uint32_t>(data.bounds.size());
+        geometry.meshlet_count             = static_cast<uint32_t>(local.meshlets.size());
+        geometry.max_vertices_per_meshlet  = static_cast<uint32_t>(k_max_meshlet_vertices);
+        geometry.max_triangles_per_meshlet = static_cast<uint32_t>(k_max_meshlet_triangles);
+
+        data.vertices.insert(data.vertices.end(), local.vertices.begin(), local.vertices.end());
+        data.meshlet_triangles.insert(
+            data.meshlet_triangles.end(), local.meshlet_triangles.begin(), local.meshlet_triangles.end());
+        data.bounds.insert(data.bounds.end(), local.bounds.begin(), local.bounds.end());
+
+        // The values stored in meshlet_vertices index the vertex array, so they shift by the vertex offset.
+        for (uint32_t vertex_index : local.meshlet_vertices)
+            data.meshlet_vertices.push_back(vertex_index + geometry.vertex_offset);
+
+        // meshopt_Meshlet offsets index meshlet_vertices / meshlet_triangles, so they shift by those offsets instead.
+        const size_t flat_begin = data.flat_indices.size();
+        for (meshopt_Meshlet meshlet : local.meshlets) {
+            meshlet.vertex_offset   += geometry.meshlet_vertices_offset;
+            meshlet.triangle_offset += geometry.meshlet_triangles_offset;
+            data.meshlets.push_back(meshlet);
+
+            for (uint32_t i = 0; i < meshlet.triangle_count * 3; ++i) {
+                const uint8_t corner = data.meshlet_triangles[meshlet.triangle_offset + i];
+                data.flat_indices.push_back(data.meshlet_vertices[meshlet.vertex_offset + corner]);
+            }
+        }
+
+        geometry.flat_index_first     = static_cast<uint32_t>(flat_begin / 3);
+        geometry.flat_index_tri_count = static_cast<uint32_t>((data.flat_indices.size() - flat_begin) / 3);
+        return geometry;
+    }
+
+    MeshBuildData MeshBuilder::build_cpu(std::string name, std::span<const SubmeshGeometry> submeshes) {
+        HN_PROFILE_FUNCTION();
+
+        MeshBuildData data{};
+        data.name = std::move(name);
+        data.submeshes.reserve(submeshes.size());
+
+        for (const SubmeshGeometry& source : submeshes) {
+            std::vector<VertexPBR> packed;
+            packed.reserve(source.vertices.size());
+            for (const VertexBuild& vertex : source.vertices)
+                packed.push_back(pack_vertex(vertex));
+
+            Submesh submesh{};
+            submesh.name      = source.name;
+            submesh.transform = source.transform;
+            submesh.material  = source.material;
+            if (auto local = build_meshlet_geometry(packed, source.indices))
+                submesh.meshlets = append_meshlet_geometry(data, *local);
+
+            data.submeshes.push_back(std::move(submesh));
+        }
+
+        return data;
+    }
+
+    Ref<Mesh> MeshBuilder::upload(const MeshBuildData& data) {
+        HN_PROFILE_FUNCTION();
+
+        if (data.submeshes.empty())
+            return nullptr;
+
+        Ref<Mesh> mesh = Mesh::create(data.name);
+        for (const Submesh& submesh : data.submeshes)
+            mesh->add_submesh(submesh);
+
+        if (data.meshlets.empty()) {
+            HN_CORE_WARN("MeshBuilder: mesh '{}' has no drawable geometry", data.name);
+            return mesh;
+        }
+
+        const auto usage    = StorageBufferUsage::Immutable;
+        const auto rt_usage = StorageBufferUsage::Immutable | StorageBufferUsage::RTGeometry;
+
+        GlobalMeshletBuffers buffers{};
+        buffers.vertex_buffer            = StorageBuffer::create_from_vector(data.vertices, rt_usage);
+        buffers.meshlets_buffer          = StorageBuffer::create_from_vector(data.meshlets, usage);
+        buffers.meshlet_vertices_buffer  = StorageBuffer::create_from_vector(data.meshlet_vertices, usage);
+        buffers.meshlet_triangles_buffer = StorageBuffer::create_from_vector(data.meshlet_triangles, usage);
+        buffers.meshlet_bounds_buffer    = StorageBuffer::create_from_vector(data.bounds, usage);
+        buffers.flat_index_buffer        = StorageBuffer::create_from_vector(data.flat_indices, rt_usage);
+        buffers.flat_index_count         = static_cast<uint32_t>(data.flat_indices.size());
+
+        if (Renderer::get_api() == RendererAPI::API::vulkan)
+            VulkanRendererAPI::allocate_meshlet_heap_blocks(buffers);
+
+        mesh->meshlet_buffers = std::move(buffers);
+        return mesh;
+    }
+
+    Ref<Mesh> MeshBuilder::build(std::string name, std::span<const SubmeshGeometry> submeshes) {
+        return upload(build_cpu(std::move(name), submeshes));
     }
 
 } // namespace Honey
