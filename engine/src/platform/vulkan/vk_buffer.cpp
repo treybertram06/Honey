@@ -11,6 +11,19 @@
 
 namespace Honey {
 
+    // Frames in flight may still read a buffer when its last reference goes away (e.g. switching scenes), so it is
+    // destroyed through the backend's frame-fenced queue, never directly.
+    static void retire_buffer(VkBuffer buffer, VkDeviceMemory memory) {
+        if (!buffer && !memory)
+            return;
+
+        Application::get().get_vulkan_backend().defer_destroy([buffer, memory](VkDevice device) {
+            if (!device)
+                return;
+            vkDestroyBuffer(device, buffer, nullptr);
+            vkFreeMemory(device, memory, nullptr);
+        });
+    }
 
     static void create_buffer(VkDevice dev,
                               VkPhysicalDevice phys,
@@ -173,8 +186,7 @@ namespace Honey {
         );
 #endif
 
-        if (m_buffer) vkDestroyBuffer(m_device_raw, reinterpret_cast<VkBuffer>(m_buffer), nullptr);
-        if (m_memory) vkFreeMemory(m_device_raw, reinterpret_cast<VkDeviceMemory>(m_memory), nullptr);
+        retire_buffer(reinterpret_cast<VkBuffer>(m_buffer), reinterpret_cast<VkDeviceMemory>(m_memory));
 
         m_buffer = nullptr;
         m_memory = nullptr;
@@ -246,8 +258,7 @@ namespace Honey {
         HN_PROFILE_FUNCTION();
         if (!m_device_raw) return;
 
-        if (m_buffer) vkDestroyBuffer(m_device_raw, reinterpret_cast<VkBuffer>(m_buffer), nullptr);
-        if (m_memory) vkFreeMemory(m_device_raw, reinterpret_cast<VkDeviceMemory>(m_memory), nullptr);
+        retire_buffer(reinterpret_cast<VkBuffer>(m_buffer), reinterpret_cast<VkDeviceMemory>(m_memory));
 
         m_buffer = nullptr;
         m_memory = nullptr;
@@ -291,8 +302,7 @@ namespace Honey {
         HN_PROFILE_FUNCTION();
         if (!m_device_raw) return;
 
-        if (m_buffer) vkDestroyBuffer(m_device_raw, reinterpret_cast<VkBuffer>(m_buffer), nullptr);
-        if (m_memory) vkFreeMemory(m_device_raw, reinterpret_cast<VkDeviceMemory>(m_memory), nullptr);
+        retire_buffer(reinterpret_cast<VkBuffer>(m_buffer), reinterpret_cast<VkDeviceMemory>(m_memory));
 
         m_buffer = nullptr;
         m_memory = nullptr;
@@ -336,11 +346,7 @@ namespace Honey {
         if (!m_device)
             return;
 
-        if (m_buffer)
-            vkDestroyBuffer(m_device, m_buffer, nullptr);
-
-        if (m_memory)
-            vkFreeMemory(m_device, m_memory, nullptr);
+        retire_buffer(m_buffer, m_memory);
 
         m_buffer = VK_NULL_HANDLE;
         m_memory = VK_NULL_HANDLE;

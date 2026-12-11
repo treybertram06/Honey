@@ -52,6 +52,10 @@ namespace Honey::Renderer3DInternal {
     void flush_meshlet_draws() {
         HN_PROFILE_FUNCTION();
 
+        // Cleared before the early-out: on a frame with no meshes (e.g. while a new scene is still loading), the shadow
+        // executors would otherwise redraw last frame's list, whose meshes may already be freed. That hangs the GPU.
+        g_renderer3d_data->shadow_draw_list.clear();
+
         if (g_renderer3d_data->meshlet_draws.empty())
             return;
 
@@ -106,7 +110,6 @@ namespace Honey::Renderer3DInternal {
         auto& draws_by_mesh = g_renderer3d_data->frame_draws_by_mesh;
         mesh_order.clear();
         draws_by_mesh.clear();
-        g_renderer3d_data->shadow_draw_list.clear();
 
         for (uint32_t i = 0; i < (uint32_t)g_renderer3d_data->meshlet_draws.size(); ++i) {
             const Mesh* mesh = g_renderer3d_data->meshlet_draws[i].mesh;
