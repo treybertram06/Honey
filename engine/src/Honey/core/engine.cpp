@@ -111,6 +111,10 @@ namespace Honey {
         m_layer_stack.clear();
 
         CSharpScriptEngine::shutdown();
+        // Tasks can hold the last reference to Vulkan objects. Release them before VulkanBackend::shutdown():
+        // after that, their destructors return early and the objects leak. Also before Renderer::shutdown(),
+        // since this waits for running tasks, which may still use the renderer.
+        TaskSystem::shutdown();
         Renderer::shutdown();
         Texture2D::shutdown_cache();
 
@@ -128,7 +132,6 @@ namespace Honey {
 
 
         PhysicsEngine3D::shutdown();
-        TaskSystem::shutdown();
     }
 
     VulkanBackend& Application::get_vulkan_backend() {

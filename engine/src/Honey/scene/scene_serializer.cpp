@@ -620,7 +620,7 @@ namespace Honey {
                     // sprite.sprite = Sprite::create_placeholder(ppu, pivot);
                 }
 
-                TaskHandle wait_task = TaskSystem::run_async(
+                TaskSystem::run_async(
                     [tex_handle, sprite_ptr = &sprite, ppu, pivot]() {
                         // Wait until backend async completes this handle
                         while (!tex_handle->done.load(std::memory_order_acquire)) {
@@ -653,10 +653,6 @@ namespace Honey {
                                 }
                             });
                     });
-
-                // If you want to eventually join this specific wait_task somewhere, you can
-                // store TaskHandle(s). In many cases you can just let it run to completion.
-                (void)wait_task;
             }
         });
 

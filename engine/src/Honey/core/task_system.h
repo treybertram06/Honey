@@ -23,9 +23,10 @@ namespace Honey {
 
         static enki::TaskScheduler& raw();
 
-        static TaskHandle run_async(std::function<void()> fn);
+        // Fire-and-forget async tasks. Callable from the main thread or a task. TaskSystem owns the task and releases
+        // its captures on the main thread.
+        static void run_async(std::function<void()> fn);
         static void wait(TaskHandle handle);
-        static void wait_for_all();
 
         static void enqueue_main(std::function<void()> fn);
         static void pump_main();
@@ -36,8 +37,9 @@ namespace Honey {
         // Main thread only. Jobs still running at shutdown are waited for; their `on_done` is dropped.
         static void run_background(std::function<void()> work, std::function<void()> on_done = {});
 
+        // The caller must pass the handle to wait(), which deletes the task.
         template<typename Func>
-        static TaskHandle parallel_for(uint32_t begin,
+        [[nodiscard]] static TaskHandle parallel_for(uint32_t begin,
                                        uint32_t end,
                                        Func&& func,
                                        uint32_t minBatchSize = 64);
@@ -60,12 +62,16 @@ namespace Honey {
         };
 
         static void poll_background();
+        static void reap_owned_tasks();
 
         static inline BackgroundLoopTask s_background_loop{};
         static inline uint32_t s_background_thread = 0;
         // Main thread only. Deleted by poll_background() once enkiTS reports them complete, never sooner:
         // enkiTS still touches a task after Execute() returns.
         static inline std::vector<Scope<BackgroundTask>> s_background_tasks;
+        // Main OR task threads may add a task to the set, but only the main thread can delete after completion
+        static inline std::mutex s_owned_tasks_mutex;
+        static inline std::vector<Scope<enki::ITaskSet>> s_owned_tasks;
     };
 
 

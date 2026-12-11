@@ -48,12 +48,13 @@ namespace Honey {
         // (shutdown is requested first, then its thread is woken).
         s_scheduler.WaitforAllAndShutdown();
         s_initialized = false;
+        reap_owned_tasks();
 
         // Drop on_done: it would land on layers that are already gone. A job that never got to run can't be
         // deleted (enkiTS asserts a task is complete in its destructor), so it is leaked; we're exiting.
         for (auto& task : s_background_tasks) {
             if (!task->GetIsComplete()) {
-                HN_CORE_WARN("TaskSystem: a background job never ran before shutdown");
+                HN_CORE_WARN("[TaskSystem] a background job never ran before shutdown");
                 task.release();
             }
         }
@@ -73,15 +74,19 @@ namespace Honey {
         return s_scheduler;
     }
 
-    TaskHandle TaskSystem::run_async(std::function<void()> fn) {
+    void TaskSystem::run_async(std::function<void()> fn) {
         if (!s_initialized || !fn) {
-            return {};
+            HN_CORE_WARN("[TaskSystem] run_async called while not running, task discarded.");
+            return;
         }
 
-        auto* task = new FunctionTaskSet(std::move(fn));
+        auto task = CreateScope<FunctionTaskSet>(std::move(fn));
         // Single partition – just run fn() once on some worker
-        s_scheduler.AddTaskSetToPipe(task);
-        return TaskHandle{ task };
+        s_scheduler.AddTaskSetToPipe(task.get());
+        {
+            std::scoped_lock lock(s_owned_tasks_mutex);
+            s_owned_tasks.emplace_back(std::move(task));
+        }
     }
 
     void TaskSystem::wait(TaskHandle handle) {
@@ -91,13 +96,6 @@ namespace Honey {
         s_scheduler.WaitforTask(handle.internal);
         delete handle.internal;
         handle.internal = nullptr;
-    }
-
-    void TaskSystem::wait_for_all() {
-        if (!s_initialized)
-            return;
-
-        s_scheduler.WaitforAll();
     }
     
     void TaskSystem::enqueue_main(std::function<void()> fn) {
@@ -123,6 +121,7 @@ namespace Honey {
         }
 
         poll_background();
+        reap_owned_tasks();
     }
 
     void TaskSystem::run_background(std::function<void()> work, std::function<void()> on_done) {
@@ -148,6 +147,18 @@ namespace Honey {
         for (auto& task : finished) {
             if (task->on_done)
                 task->on_done();
+        }
+    }
+
+    void TaskSystem::reap_owned_tasks() {
+        // finished is declared outside of the lock on purpose, so tasks are destroyed after unlocking.
+        std::vector<Scope<enki::ITaskSet>> finished;
+        {
+            std::scoped_lock lock(s_owned_tasks_mutex);
+            for (auto& task : s_owned_tasks)
+                if (task->GetIsComplete())
+                    finished.emplace_back(std::move(task));
+            std::erase(s_owned_tasks, nullptr);
         }
     }
 
