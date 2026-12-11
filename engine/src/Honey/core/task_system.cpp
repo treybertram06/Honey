@@ -81,7 +81,9 @@ namespace Honey {
         }
 
         auto task = CreateScope<FunctionTaskSet>(std::move(fn));
-        // Single partition – just run fn() once on some worker
+        // Single partition – just run fn() once on some worker.
+        // Launch before adding to s_owned_tasks: an unlaunched task reports complete, so the main thread could delete it first.
+        // Launch outside the lock: if the pipe is full, fn() runs right here, and it may call run_async() itself.
         s_scheduler.AddTaskSetToPipe(task.get());
         {
             std::scoped_lock lock(s_owned_tasks_mutex);

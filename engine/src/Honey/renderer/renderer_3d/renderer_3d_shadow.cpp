@@ -34,8 +34,17 @@ namespace Honey {
             uint32_t shadow_light_count = 0;
             ShadowMatricesSSBO ssbo_data{};
         };
-
         static ShadowResources* s_res = nullptr;
+
+        struct DirShadowResources {
+            // Default, mesh path
+            Ref<Pipeline> pipeline_ref;
+            VkPipeline    pipeline    = VK_NULL_HANDLE;
+
+            bool resources_registered = false;
+            bool first_frame          = true;
+        };
+        static DirShadowResources* s_dir = nullptr;
 
         static PFN_vkCmdDrawMeshTasksEXT         s_fn_draw_mesh_tasks          = nullptr;
         static PFN_vkCmdDrawMeshTasksIndirectEXT s_fn_draw_mesh_tasks_indirect = nullptr;
@@ -121,6 +130,8 @@ namespace Honey {
 
         delete s_res;
         s_res = nullptr;
+        delete s_dir;
+        s_dir = nullptr;
         s_fn_draw_mesh_tasks          = nullptr;
         s_fn_draw_mesh_tasks_indirect = nullptr;
         s_fn_draw_indexed             = nullptr;
@@ -318,17 +329,6 @@ namespace Honey {
     // -------------------------------------------------------------------------
 
     namespace {
-        struct DirShadowResources {
-            // Default, mesh path
-            Ref<Pipeline> pipeline_ref;
-            VkPipeline    pipeline    = VK_NULL_HANDLE;
-
-            bool resources_registered = false;
-            bool first_frame          = true;
-        };
-
-        static DirShadowResources* s_dir = nullptr;
-
         static glm::mat4 compute_cascade_vp(
             glm::vec3 light_dir,
             glm::vec3 cam_pos,
