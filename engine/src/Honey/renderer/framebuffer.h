@@ -62,6 +62,10 @@ namespace Honey {
 
 	    virtual void resize(uint32_t width, uint32_t height) = 0;
 	    virtual int read_pixel(uint32_t attachment_index, int x, int y) = 0;
+	    // Reads a whole RGBA8 colour attachment, tightly packed, top row first. Waits for the GPU to go idle,
+	    // so it's for screenshots and tests, not per-frame use. Call it between frames, not while one is being
+	    // recorded. False if the format or the backend doesn't support it.
+	    virtual bool read_color_rgba8(uint32_t /*attachment_index*/, std::vector<uint8_t>& /*out*/) { return false; }
 	    virtual void clear_attachment(uint32_t attachment_index, const void* value) = 0;
 
 		virtual void clear_attachment_i32(uint32_t idx, int32_t v) = 0;

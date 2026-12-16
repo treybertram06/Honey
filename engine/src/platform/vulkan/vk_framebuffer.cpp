@@ -742,28 +742,63 @@ namespace Honey {
         const uint32_t px = static_cast<uint32_t>(x);
         const uint32_t py = static_cast<uint32_t>(y);
 
-        auto& src_attachment = m_color_attachments[attachment_index];
+        const uint32_t py_vk = (m_spec.height - 1u) - py;
+
+        uint32_t raw = 0;
+        if (!copy_color_region(attachment_index, { static_cast<int32_t>(px), static_cast<int32_t>(py_vk) }, { 1, 1 },
+                               &raw, sizeof(raw)))
+            return is_integer ? -1 : 0;
+
+        if (is_integer)
+            return static_cast<int32_t>(raw);
+        float as_float = 0.0f;
+        std::memcpy(&as_float, &raw, sizeof(float));
+        return static_cast<int>(as_float);
+    }
+
+    bool VulkanFramebuffer::read_color_rgba8(uint32_t attachment_index, std::vector<uint8_t>& out) {
+        HN_PROFILE_FUNCTION();
+        if (attachment_index >= m_color_attachments.size() || m_samples != 1 ||
+            m_color_specs[attachment_index].texture_format != FramebufferTextureFormat::RGBA8)
+            return false;
+
+        // The last frame may have been written on another queue than the copy runs on, which no barrier in
+        // the copy's command buffer can wait for.
+        m_backend->device_wait_idle();
+
+        out.resize(static_cast<size_t>(m_spec.width) * m_spec.height * 4);
+        return copy_color_region(attachment_index, { 0, 0 }, { m_spec.width, m_spec.height }, out.data(), out.size());
+    }
+
+    bool VulkanFramebuffer::copy_color_region(uint32_t attachment_index, VkOffset2D offset, VkExtent2D extent,
+                                              void* dst, VkDeviceSize size) {
+        HN_PROFILE_FUNCTION();
+        const ImageAttachment& src_attachment = m_color_attachments[attachment_index];
         VkImage src_image = src_attachment.image;
         const VkImageLayout old_layout = src_attachment.layout;
 
-        VkDevice device          = m_backend->get_device();
-        VkPhysicalDevice phys    = m_backend->get_physical_device();
-
-        int result_value = 0;
-        const VkDeviceSize buffer_size = sizeof(uint32_t);
+        VkDevice device       = m_backend->get_device();
+        VkPhysicalDevice phys = m_backend->get_physical_device();
 
         // --- Create staging buffer ---
         VkBuffer staging_buffer = VK_NULL_HANDLE;
         VkDeviceMemory staging_memory = VK_NULL_HANDLE;
+        auto release_staging = [&]() {
+            vkDestroyBuffer(device, staging_buffer, nullptr);
+            vkFreeMemory(device, staging_memory, nullptr);
+        };
 
         VkBufferCreateInfo bi{};
         bi.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        bi.size  = buffer_size;
+        bi.size  = size;
         bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
         VkResult r = vkCreateBuffer(device, &bi, nullptr, &staging_buffer);
-        HN_CORE_ASSERT(r == VK_SUCCESS, "VulkanFramebuffer::read_pixel: vkCreateBuffer failed");
+        if (r != VK_SUCCESS) {
+            HN_CORE_ERROR("Framebuffer readback: vkCreateBuffer failed: {}", vk_result_to_string(r));
+            return false;
+        }
 
         VkMemoryRequirements mem_req{};
         vkGetBufferMemoryRequirements(device, staging_buffer, &mem_req);
@@ -771,18 +806,23 @@ namespace Honey {
         VkPhysicalDeviceMemoryProperties mem_props{};
         vkGetPhysicalDeviceMemoryProperties(phys, &mem_props);
 
-        uint32_t mem_type_index = UINT32_MAX;
-        for (uint32_t i = 0; i < mem_props.memoryTypeCount; ++i) {
-            if ((mem_req.memoryTypeBits & (1u << i)) &&
-                (mem_props.memoryTypes[i].propertyFlags &
-                 (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) ==
-                    (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
-            {
-                mem_type_index = i;
-                break;
+        auto find_memory_type = [&](VkMemoryPropertyFlags wanted) {
+            for (uint32_t i = 0; i < mem_props.memoryTypeCount; ++i) {
+                if ((mem_req.memoryTypeBits & (1u << i)) && (mem_props.memoryTypes[i].propertyFlags & wanted) == wanted)
+                    return i;
             }
+            return UINT32_MAX;
+        };
+        // Cached if there is any: the CPU reads uncached memory very slowly, which shows on a whole image.
+        constexpr VkMemoryPropertyFlags coherent = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        uint32_t mem_type_index = find_memory_type(coherent | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+        if (mem_type_index == UINT32_MAX)
+            mem_type_index = find_memory_type(coherent);
+        if (mem_type_index == UINT32_MAX) {
+            HN_CORE_ERROR("Framebuffer readback: no suitable memory type");
+            release_staging();
+            return false;
         }
-        HN_CORE_ASSERT(mem_type_index != UINT32_MAX, "VulkanFramebuffer::read_pixel: no suitable memory type");
 
         VkMemoryAllocateInfo mai{};
         mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
@@ -790,15 +830,16 @@ namespace Honey {
         mai.memoryTypeIndex = mem_type_index;
 
         r = vkAllocateMemory(device, &mai, nullptr, &staging_memory);
-        HN_CORE_ASSERT(r == VK_SUCCESS, "VulkanFramebuffer::read_pixel: vkAllocateMemory failed");
-
-        r = vkBindBufferMemory(device, staging_buffer, staging_memory, 0);
-        HN_CORE_ASSERT(r == VK_SUCCESS, "VulkanFramebuffer::read_pixel: vkBindBufferMemory failed");
-
-        const uint32_t py_vk = (m_spec.height - 1u) - py;
+        if (r == VK_SUCCESS)
+            r = vkBindBufferMemory(device, staging_buffer, staging_memory, 0);
+        if (r != VK_SUCCESS) {
+            HN_CORE_ERROR("Framebuffer readback: staging memory failed: {}", vk_result_to_string(r));
+            release_staging();
+            return false;
+        }
 
         // --- Record transfer commands via immediate_submit ---
-        m_backend->immediate_submit([&](VkCommandBuffer cmd) {
+        m_backend->immediate_submit("FramebufferReadback", [&](VkCommandBuffer cmd) {
             VkImageSubresourceRange range{};
             range.aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT;
             range.baseMipLevel   = 0;
@@ -835,8 +876,8 @@ namespace Honey {
             region.imageSubresource.mipLevel = 0;
             region.imageSubresource.baseArrayLayer = 0;
             region.imageSubresource.layerCount = 1;
-            region.imageOffset = { static_cast<int32_t>(px), static_cast<int32_t>(py_vk), 0 };
-            region.imageExtent = { 1, 1, 1 };
+            region.imageOffset = { offset.x, offset.y, 0 };
+            region.imageExtent = { extent.width, extent.height, 1 };
 
             vkCmdCopyImageToBuffer(
                 cmd,
@@ -867,29 +908,30 @@ namespace Honey {
                 0, nullptr,
                 1, &barrier_from_src
             );
+
+            VkBufferMemoryBarrier to_host{};
+            to_host.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+            to_host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            to_host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+            to_host.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            to_host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            to_host.buffer = staging_buffer;
+            to_host.size = VK_WHOLE_SIZE;
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0,
+                                 0, nullptr, 1, &to_host, 0, nullptr);
         });
 
-        // --- Map buffer and read back the value ---
+        // --- Map buffer and read it back ---
         void* mapped = nullptr;
-        r = vkMapMemory(device, staging_memory, 0, buffer_size, 0, &mapped);
-        HN_CORE_ASSERT(r == VK_SUCCESS && mapped, "VulkanFramebuffer::read_pixel: vkMapMemory failed");
-
-        uint32_t raw = 0;
-        std::memcpy(&raw, mapped, sizeof(uint32_t));
-        vkUnmapMemory(device, staging_memory);
-
-        if (is_integer) {
-            result_value = static_cast<int32_t>(raw);
+        r = vkMapMemory(device, staging_memory, 0, size, 0, &mapped);
+        if (r == VK_SUCCESS) {
+            std::memcpy(dst, mapped, size);
+            vkUnmapMemory(device, staging_memory);
         } else {
-            float as_float = 0.0f;
-            std::memcpy(&as_float, &raw, sizeof(float));
-            result_value = static_cast<int>(as_float);
+            HN_CORE_ERROR("Framebuffer readback: vkMapMemory failed: {}", vk_result_to_string(r));
         }
-
-        vkDestroyBuffer(device, staging_buffer, nullptr);
-        vkFreeMemory(device, staging_memory, nullptr);
-
-        return result_value;
+        release_staging();
+        return r == VK_SUCCESS;
     }
 
     void VulkanFramebuffer::clear_attachment_i32(uint32_t idx, int32_t v)   { clear_attachment(idx, &v); }

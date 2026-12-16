@@ -23,6 +23,7 @@ namespace Honey {
 
         void resize(uint32_t width, uint32_t height) override;
         int  read_pixel(uint32_t attachment_index, int x, int y) override;
+        bool read_color_rgba8(uint32_t attachment_index, std::vector<uint8_t>& out) override;
 
         void clear_attachment(uint32_t attachment_index, const void* value) override;
         void clear_attachment_i32(uint32_t idx, int32_t v) override;
@@ -74,6 +75,9 @@ namespace Honey {
 
         void invalidate();  // (re)create images, views, render pass, framebuffer
         void destroy();     // free all Vulkan resources owned by this FB
+
+        // Copies a region of a colour attachment into `dst`, tightly packed. Blocks until the copy is done.
+        bool copy_color_region(uint32_t attachment_index, VkOffset2D offset, VkExtent2D extent, void* dst, VkDeviceSize size);
 
     private:
         FramebufferSpecification m_spec{};
