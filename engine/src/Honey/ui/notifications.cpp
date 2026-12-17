@@ -8,6 +8,7 @@
 
 #include "Honey/core/engine.h"
 #include "Honey/core/notify.h"
+#include "ui_metrics.h"
 
 namespace Honey::UI {
     namespace {
@@ -336,7 +337,7 @@ namespace Honey::UI {
             if (ImGui::BeginPopupModal(popup_label.c_str(), &open_flag, modal_flags)) {
 
                 if (!dlg.message.empty()) {
-                    ImGui::PushTextWrapPos(520.0f);
+                    ImGui::PushTextWrapPos(UI::em(29.0f));
                     ImGui::TextUnformatted(dlg.message.c_str());
                     ImGui::PopTextWrapPos();
                 }
@@ -349,8 +350,8 @@ namespace Honey::UI {
                 const std::string accept_text = dlg.accept_button_text.empty() ? (dlg.danger ? "Delete" : "OK") : dlg.accept_button_text;
 
                 // Dynamic button sizing with sane clamps
-                const float min_button_w = 90.0f;
-                const float max_button_w = 240.0f;
+                const float min_button_w = UI::em(5.0f);
+                const float max_button_w = UI::em(16.0f);   // fits "Quit without saving" with room to spare
 
                 float reject_w = button_width_for_label(reject_text, min_button_w, max_button_w);
                 float accept_w = button_width_for_label(accept_text, min_button_w, max_button_w);
