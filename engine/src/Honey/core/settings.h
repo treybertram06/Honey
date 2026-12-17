@@ -104,7 +104,7 @@ namespace Honey {
     };
 
     struct EditorSettings {
-        float gizmo_icon_size = 32.0f;
+        float gizmo_icon_size = 32.0f;  // viewport light/camera icons, in 96-DPI pixels (scaled by the UI scale)
         float ui_scale = 1.0f;          // user factor on top of the display's DPI scale
     };
 

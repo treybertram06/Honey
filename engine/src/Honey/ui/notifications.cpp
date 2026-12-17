@@ -42,7 +42,7 @@ namespace Honey::UI {
             h += ImGui::GetTextLineHeightWithSpacing(); // title/type
             if (has_message)
                 h += ImGui::GetTextLineHeightWithSpacing(); // message (rough, but stable)
-            h += 16.0f; // padding-ish
+            h += UI::dp(16.0f); // padding-ish
             return h;
         }
 
@@ -208,8 +208,8 @@ namespace Honey::UI {
         const ImVec2 work_pos  = vp->WorkPos;
         const ImVec2 work_size = vp->WorkSize;
 
-        const float pad = 10.0f;
-        const float max_width = 420.0f;
+        const float pad = UI::dp(10.0f);
+        const float max_width = UI::em(23.5f);
 
         ImVec2 anchor = ImVec2(work_pos.x + work_size.x - pad, work_pos.y + pad);
         float y = anchor.y;
@@ -225,7 +225,7 @@ namespace Honey::UI {
             ImGuiWindowFlags_NoMove;
 
         for (size_t i = 0; i < m_toasts.size(); ++i) {
-            const Toast& t = m_toasts[i];
+            Toast& t = m_toasts[i];
 
             const float fade_window = 0.40f;
             float alpha = 1.0f;
@@ -236,21 +236,22 @@ namespace Honey::UI {
             ImGui::SetNextWindowViewport(vp->ID);
 
             ImGui::SetNextWindowPos(ImVec2(anchor.x, y), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
-            ImGui::SetNextWindowSizeConstraints(ImVec2(220.0f, 0.0f), ImVec2(max_width, 2000.0f));
+            ImGui::SetNextWindowSizeConstraints(ImVec2(UI::em(12.0f), 0.0f), ImVec2(max_width, FLT_MAX));
 
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10, 8));
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, UI::dp(ImVec2(10.0f, 8.0f)));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, UI::dp(6.0f));
 
             const std::string window_id = "##toast_" + std::to_string(i);
             if (ImGui::Begin(window_id.c_str(), nullptr, flags)) {
+                t.height = ImGui::GetWindowHeight();
                 ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * alpha);
 
                 ImDrawList* dl = ImGui::GetWindowDrawList();
                 ImVec2 p0 = ImGui::GetWindowPos();
-                ImVec2 p1 = ImVec2(p0.x + 4.0f, p0.y + ImGui::GetWindowSize().y);
+                ImVec2 p1 = ImVec2(p0.x + UI::dp(4.0f), p0.y + ImGui::GetWindowSize().y);
                 dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(toast_accent_color(t.type)));
 
-                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 6.0f);
+                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + UI::dp(6.0f));
 
                 if (!t.title.empty())
                     ImGui::TextUnformatted(t.title.c_str());
@@ -258,8 +259,8 @@ namespace Honey::UI {
                     ImGui::TextUnformatted(toast_type_label(t.type));
 
                 if (!t.message.empty()) {
-                    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 6.0f);
-                    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + max_width - 28.0f);
+                    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + UI::dp(6.0f));
+                    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + max_width - UI::dp(28.0f));
                     ImGui::TextUnformatted(t.message.c_str());
                     ImGui::PopTextWrapPos();
                 }
@@ -270,8 +271,10 @@ namespace Honey::UI {
 
             ImGui::PopStyleVar(2);
 
-            // Stable stacking increment (avoid relying on GetItemRectSize)
-            y += estimate_toast_height(!t.title.empty(), !t.message.empty()) + 6.0f;
+            // Stack by the toast's real height. Auto-resize windows are hidden on their first frame (height
+            // not known yet), so new toasts fall back to an estimate for that one frame.
+            const float h = t.height > 0.0f ? t.height : estimate_toast_height(!t.title.empty(), !t.message.empty());
+            y += h + UI::dp(6.0f);
         }
 
         for (auto& [id, rep] : m_reports) {
@@ -284,11 +287,11 @@ namespace Honey::UI {
             ImGui::SetNextWindowPos(
                 ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f),
                 ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-            ImGui::SetNextWindowSize(ImVec2(640.0f, 360.0f), ImGuiCond_Appearing);
+            ImGui::SetNextWindowSize(UI::em(35.5f, 20.0f), ImGuiCond_Appearing);
 
             bool open_flag = true;
             if (ImGui::BeginPopupModal(label.c_str(), &open_flag, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking)) {
-                const float footer = ImGui::GetFrameHeightWithSpacing() + 8.0f;
+                const float footer = ImGui::GetFrameHeightWithSpacing() + UI::dp(8.0f);
                 if (ImGui::BeginChild("##report_lines", ImVec2(0, -footer), true)) {
                     ImGui::PushTextWrapPos(0.0f);
                     for (const auto& line : rep.lines)

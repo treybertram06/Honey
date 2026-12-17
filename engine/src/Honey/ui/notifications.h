@@ -13,6 +13,7 @@ namespace Honey::UI {
         std::string title;
         std::string message;
         float time_remaining = 3.0f;
+        float height = 0.0f;        // window height from the last frame it was drawn; 0 until known
     };
 
     enum class ConfirmResult { None, Accepted, Rejected };
