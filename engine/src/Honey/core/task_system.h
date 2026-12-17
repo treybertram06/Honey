@@ -31,6 +31,10 @@ namespace Honey {
         static void enqueue_main(std::function<void()> fn);
         static void pump_main();
 
+        // True if no run_async() task is queued or running and no enqueue_main() work is waiting. Main thread only.
+        // Work that hops between threads can be missed by a single check (see wait.loaded in the editor).
+        static bool is_idle();
+
         // For long waits (an external process, slow I/O), not CPU work. `work` runs on one dedicated
         // background thread, one job at a time in submission order, so it never ties up a worker or gets
         // picked up by a main-thread wait(). `on_done` then runs on the main thread from pump_main().

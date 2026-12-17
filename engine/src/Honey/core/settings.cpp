@@ -22,15 +22,6 @@ namespace Honey {
         };
     };
 
-    template <> struct EnumNames<RendererSettings::RendererType> {
-        static constexpr std::pair<RendererSettings::RendererType, const char*> values[] = {
-            { RendererSettings::RendererType::deferred, "Deferred" },
-            { RendererSettings::RendererType::forward, "Forward" },
-            { RendererSettings::RendererType::pathtracing, "Pathtracing" },
-            { RendererSettings::RendererType::lite, "Lite" },
-        };
-    };
-
     template <> struct EnumNames<RendererSettings::TextureFilter> {
         static constexpr std::pair<RendererSettings::TextureFilter, const char*> values[] = {
             { RendererSettings::TextureFilter::nearest, "Nearest" },

@@ -165,6 +165,8 @@ namespace Honey {
 
         void enqueue_upload_job(std::function<void()> job);
         void execute_upload_job_blocking(const std::function<void()>& job);
+        // True while an upload job is queued or running, including the copies it streams to the GPU. Thread-safe.
+        bool has_pending_uploads();
         bool is_upload_thread() const { return std::this_thread::get_id() == m_upload_thread_id; }
 
         void process_stream_uploads();
@@ -316,6 +318,7 @@ namespace Honey {
         std::mutex m_upload_job_mutex{};
         std::condition_variable m_upload_job_cv{};
         std::deque<std::function<void()>> m_upload_jobs;
+        bool m_upload_job_running = false; // guarded by m_upload_job_mutex, like the queue
         std::thread m_upload_thread{};
         std::thread::id m_upload_thread_id{};
         bool m_upload_thread_stop = false;
