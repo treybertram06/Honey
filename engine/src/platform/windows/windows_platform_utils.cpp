@@ -3,6 +3,7 @@
 #include "Honey/utils/platform_utils.h"
 
 #include <commdlg.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <GLFW/glfw3.h>
 #define GLFW_EXPOSE_NATIVE_WIN32
@@ -61,6 +62,12 @@ namespace Honey {
             result = path;
         CoTaskMemFree(pidl);
         return result;
+    }
+
+    bool Platform::open_folder(const std::filesystem::path& folder) {
+        const std::filesystem::path path = std::filesystem::absolute(folder);
+        const HINSTANCE result = ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return reinterpret_cast<INT_PTR>(result) > 32; // documented: 32 and below are error codes
     }
 
     std::filesystem::path Platform::get_executable_path() {

@@ -180,6 +180,7 @@ namespace Honey {
         if (m_gbuffer_framebuffer)
             m_gbuffer_framebuffer->resize(width, height);
 
+        Renderer3DPathTracer::invalidate_accumulation(); // the same shape at another size leaves the projection unchanged
         m_frame_graph_dirty = true;
     }
 
@@ -244,9 +245,10 @@ namespace Honey {
             Renderer3DPathTracer::set_lights(lights_ubo);
 
             bool lights_changed = (memcmp(&lights_ubo, &m_last_pt_lights_ubo, sizeof(LightsUBO)) != 0);
-            if (context.view != m_last_pt_view || lights_changed) {
+            if (context.view != m_last_pt_view || context.projection != m_last_pt_projection || lights_changed) {
                 Renderer3DPathTracer::invalidate_accumulation();
                 m_last_pt_view       = context.view;
+                m_last_pt_projection = context.projection;
                 m_last_pt_lights_ubo = lights_ubo;
             }
         }

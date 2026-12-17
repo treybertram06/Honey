@@ -192,6 +192,18 @@ namespace Honey {
         std::filesystem::path p = std::filesystem::read_symlink("/proc/self/exe", ec);
         return ec ? std::filesystem::path{} : p;
     }
+
+    bool Platform::open_folder(const std::filesystem::path& folder) {
+        GError* error = nullptr;
+        gchar* uri = g_filename_to_uri(std::filesystem::absolute(folder).c_str(), nullptr, &error);
+        const bool ok = uri && g_app_info_launch_default_for_uri(uri, nullptr, &error);
+        if (error) {
+            HN_CORE_WARN("Couldn't open folder {}: {}", folder.string(), error->message);
+            g_error_free(error);
+        }
+        g_free(uri);
+        return ok;
+    }
 }
 
 #endif

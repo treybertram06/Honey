@@ -4,6 +4,7 @@
 #include "Honey/renderer/mesh.h"
 #include "Honey/renderer/renderer_api.h"
 #include "Honey/renderer/pipeline_spec.h"
+#include "Honey/utils/enum_utils.h"
 
 #include <filesystem>
 
@@ -85,6 +86,15 @@ namespace Honey {
         BloomSettings bloom;
         AntiAliasingSettings anti_aliasing;
 
+    };
+
+    template <> struct EnumNames<RendererSettings::RendererType> {
+        static constexpr std::pair<RendererSettings::RendererType, const char*> values[] = {
+            { RendererSettings::RendererType::deferred, "Deferred" },
+            { RendererSettings::RendererType::forward, "Forward" },
+            { RendererSettings::RendererType::pathtracing, "Pathtracing" },
+            { RendererSettings::RendererType::lite, "Lite" },
+        };
     };
 
     struct PhysicsSettings {

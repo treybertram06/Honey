@@ -93,8 +93,8 @@ namespace Honey {
         }
 
         void mark_dirty() { ++m_change_version; }
-        void clear_dirty() { m_change_version = 0; }
-        uint64_t get_change_version() const { return m_change_version; }
+        void clear_dirty() { m_saved_version = m_change_version; } // the scene now matches its file
+        bool is_dirty() const { return m_change_version != m_saved_version; }
 
 
     private:
@@ -133,7 +133,8 @@ namespace Honey {
 
         //Entity entity_from_body(b2BodyId body);
 
-        uint64_t m_change_version = 0;
+        uint64_t m_change_version = 0; // only goes up: the transform order cache compares against it
+        uint64_t m_saved_version = 0;
 
         friend class Entity;
         friend class SceneSerializer;

@@ -72,6 +72,7 @@ namespace Honey {
         std::optional<RendererSettings::RendererType> m_built_renderer_type;
         uint32_t m_frame_graph_frame_index = 0;
         glm::mat4 m_last_pt_view{0.0f};     // for pathtracer accumulation invalidation
+        glm::mat4 m_last_pt_projection{0.0f};
         LightsUBO m_last_pt_lights_ubo{};  // full light state snapshot for change detection
     };
 

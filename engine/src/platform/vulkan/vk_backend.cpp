@@ -552,6 +552,7 @@ namespace Honey {
 
                 job = std::move(m_upload_jobs.front());
                 m_upload_jobs.pop_front();
+                m_upload_job_running = true;
             }
 
             if (job) {
@@ -559,7 +560,15 @@ namespace Honey {
             }
 
             flush_stream_uploads_blocking();
+
+            std::scoped_lock lock(m_upload_job_mutex);
+            m_upload_job_running = false;
         }
+    }
+
+    bool VulkanBackend::has_pending_uploads() {
+        std::scoped_lock lock(m_upload_job_mutex);
+        return m_upload_job_running || !m_upload_jobs.empty();
     }
 
     void VulkanBackend::enqueue_upload_job(std::function<void()> job) {

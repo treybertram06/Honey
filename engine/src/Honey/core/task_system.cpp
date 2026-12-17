@@ -126,6 +126,18 @@ namespace Honey {
         reap_owned_tasks();
     }
 
+    bool TaskSystem::is_idle() {
+        // Tasks first: one that queues main-thread work does so before it completes.
+        {
+            std::scoped_lock lock(s_owned_tasks_mutex);
+            for (const auto& task : s_owned_tasks)
+                if (!task->GetIsComplete())
+                    return false;
+        }
+        std::lock_guard<std::mutex> lock(s_main_mutex);
+        return s_main_queue.empty();
+    }
+
     void TaskSystem::run_background(std::function<void()> work, std::function<void()> on_done) {
         if (!s_initialized || !work)
             return;

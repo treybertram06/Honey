@@ -2,6 +2,10 @@
 #include "hnpch.h"
 #include "Honey/utils/platform_utils.h"
 
+#include <crt_externs.h>
+#include <spawn.h>
+#include <sys/wait.h>
+
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -130,6 +134,18 @@ namespace Honey {
         if (!realpath(buf.c_str(), resolved))
             return std::filesystem::path(buf.c_str());
         return std::filesystem::path(resolved);
+    }
+
+    bool Platform::open_folder(const std::filesystem::path& folder) {
+        // posix_spawn, not std::system: no shell, so no quoting problems in the path.
+        std::string path = std::filesystem::absolute(folder).string();
+        char open_cmd[] = "/usr/bin/open";
+        char* argv[] = { open_cmd, path.data(), nullptr };
+        pid_t pid = 0;
+        if (posix_spawn(&pid, open_cmd, nullptr, nullptr, argv, *_NSGetEnviron()) != 0)
+            return false;
+        int status = 0;
+        return waitpid(pid, &status, 0) == pid && status == 0; // `open` hands over to Finder and returns at once
     }
 
 } // namespace Honey

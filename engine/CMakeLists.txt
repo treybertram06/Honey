@@ -154,6 +154,9 @@ add_library(engine STATIC
         src/Honey/utils/string_utils.h
         src/Honey/utils/path_utils.h
         src/Honey/utils/enum_utils.h
+        src/Honey/utils/time_utils.h
+        src/Honey/utils/image_writer.h
+        src/Honey/utils/image_writer.cpp
         src/Honey/utils/yaml_utils.h
         src/Honey/utils/yaml_utils.cpp
         src/platform/linux/linux_platform_utils.cpp
