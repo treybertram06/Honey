@@ -44,6 +44,10 @@ namespace Honey {
          //io.ConfigFlags |= ImGuiConfigFlags_ViewportsNoTaskBarIcons;
          //io.ConfigFlags |= ImGuiConfigFlags_ViewPortsNoMerge;
 
+         // Layout is per-user data, not something to drop in whatever folder the app was started from.
+         m_ini_path = (AssetPaths::user_data_dir() / "imgui.ini").string();
+         io.IniFilename = m_ini_path.c_str();
+
          io.Fonts->AddFontFromFileTTF((AssetPaths::engine_content_root() / "fonts/JetBrains_Mono/static/JetBrainsMono-ExtraBold.ttf").string().c_str(), 18.0f);
          io.Fonts->AddFontFromFileTTF((AssetPaths::engine_content_root() / "fonts/JetBrains_Mono/static/JetBrainsMono-Bold.ttf").string().c_str(), 18.0f);
          io.FontDefault = io.Fonts->AddFontFromFileTTF((AssetPaths::engine_content_root() / "fonts/JetBrains_Mono/static/JetBrainsMono-Regular.ttf").string().c_str(), 18.0f);

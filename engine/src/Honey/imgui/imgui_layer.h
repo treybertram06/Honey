@@ -65,6 +65,7 @@ namespace Honey {
         RendererAPI::API m_api = RendererAPI::API::none;
         UIAccentPalette m_accent_palette{};
 
+        std::string m_ini_path;         // per-user layout file; io.IniFilename points into this string
         ImGuiStyle m_base_style{};      // unscaled sizes; its colors are ignored (themes own those)
         float m_applied_dpi = 0.0f;
         float m_applied_user_scale = 0.0f;
