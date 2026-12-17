@@ -23,7 +23,7 @@ namespace Honey {
         float get_distance() const { return m_distance; }
         void  set_distance(float distance) { m_distance = distance; }
 
-        void set_viewport_size(uint32_t width, uint32_t height) { m_viewport_width = width; m_viewport_height = height; }
+        void set_viewport_size(uint32_t width, uint32_t height); // also updates the aspect ratio
 
         // Direction/orientation helpers
         glm::vec3 get_up_direction() const;
@@ -45,6 +45,10 @@ namespace Honey {
         void set_yaw(float yaw)          { m_yaw = yaw;   recalc_view_matrix(); }
         void set_pitch(float pitch)      { m_pitch = pitch; recalc_view_matrix(); }
         void set_focal_point(const glm::vec3& fp) { m_focal_point = fp; recalc_view_matrix(); }
+
+        // Puts the camera at `position`, looking along yaw/pitch (radians). The orbit distance only places the
+        // focal point in front of it; it doesn't change the view.
+        void set_view(const glm::vec3& position, float yaw, float pitch, float distance);
 
 
     protected:

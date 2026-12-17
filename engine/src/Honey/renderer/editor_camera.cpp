@@ -34,12 +34,22 @@ namespace Honey {
             }
         }
 
-        if (m_viewport_height > 0.0f) {
-            float ar = m_viewport_width / m_viewport_height;
-            if (std::abs(ar - get_aspect_ratio()) > 1e-6f)
-                set_aspect_ratio(ar);
-        }
+        recalc_view_matrix();
+    }
 
+    void EditorCamera::set_viewport_size(uint32_t width, uint32_t height) {
+        m_viewport_width  = static_cast<float>(width);
+        m_viewport_height = static_cast<float>(height);
+        // Here and not in on_update(), which only runs while the viewport has focus.
+        if (width > 0 && height > 0)
+            set_aspect_ratio(m_viewport_width / m_viewport_height);
+    }
+
+    void EditorCamera::set_view(const glm::vec3& position, float yaw, float pitch, float distance) {
+        m_yaw = yaw;
+        m_pitch = pitch;
+        m_distance = distance;
+        m_focal_point = position + get_forward_direction() * distance;
         recalc_view_matrix();
     }
 
